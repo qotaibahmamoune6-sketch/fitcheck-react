@@ -204,8 +204,33 @@ Photos: they show realistic people. Where they come from (AI-generated or real p
 Verified results (2026-12-21, local build):
 - `react5.cjs` (demo, 320 / 390 / 768 / 1280 px): 272 PASS, 0 FAIL. Covers axe, 44 px targets, 11 px text, no horizontal scroll, nothing hidden under the nav, Fil (stories, one look at a time, Passer / J'aime / swipe, one reaction per look, save), Publier (occasion required, Squad by default, Mstory closed at 14 h) and Mes Looks.
 - Live accounts test (`react6.cjs`, Supabase): 45 PASS, 0 FAIL. Test data deleted afterwards (2 stories, bio reset).
-- Not verified: the deployed site (not deployed), real e-mail reception.
+- Not verified at the time: the deployed site, real e-mail reception.
+
+## Publication on GitHub Pages (2026-12-21)
+
+- Repository: `qotaibahmamoune6-sketch/fitcheck-react` (private). The `.github/workflows/pages.yml` workflow builds and publishes on every push to `main`.
+- Address: https://qotaibahmamoune6-sketch.github.io/fitcheck-react/ (public, even though the repository is private). `vite.config.js` reads `VITE_BASE` for the `/fitcheck-react/` sub-path.
+- Home-screen app: `manifest.webmanifest`, icons 192/512/maskable, `apple-touch-icon`, phone meta tags.
+- Checked online: the page, the photos, the manifest and its icons load without errors. Demo mode checked; signed-in mode not checked there yet.
+- To do on the user's side: add this address to Supabase (Authentication > URL Configuration > Redirect URLs) so that e-mail links come back to it.
+
+## Phase 6 — Everything in French, collections (phases 24-25 of the plan)
+
+Decisions taken alone (the user gave free rein, 2026-12-21):
+- All screens are in French: welcome, sign-in, sign-up, e-mail check, Découvrir, Profil, Mon compte, error messages, toasts, reaction names (Feu, Parfait, Frais, Iconique) and photo descriptions. Only the album names shown on the Figma board (School, Beach) stay as they are.
+- Welcome slogan: "Share • Ask • Style", taken from the Figma board.
+- **Search by pseudo removed from Découvrir.** Phase 27 of the validated plan rules out searching for people (privacy, minors). Filtering by occasion stays.
+- **Collections (phases 24-25, already validated in the plan):** "+ Nouvelle collection" creates a private collection (1 to 30 characters, no duplicate, case ignored, error tied to the field). An open collection can be renamed. The bookmark on Fil and Découvrir now opens a sheet: "Enregistrés", a check box for each collection, and a new collection created there is checked straight away. No collection deletion yet (phase 44).
+- Collections and saved looks stay in the browser (lost on reload). Saving them on the server is phase 39.
+
+Verified results (2026-12-21, local):
+- `react7.cjs` (demo, 4 widths, axe included, plus the collection sheet and an open collection): 289 PASS, 0 FAIL.
+- Live accounts test in French (`react8.cjs`): 45 PASS, 0 FAIL. Test data deleted (4 stories over 2 runs, bio reset).
 
 ## Remaining phases
 
-Phases 6–50: Planned, not started. Decide first whether this React version replaces the original app. Phases 2-35 already exist there, including Supabase accounts and stories.
+Follows the plan of the original app (its ROADMAP, phase tracking table). Phases 1-35 exist there; this React version has caught up on 24-25 and has Supabase accounts and stories (33-35).
+
+Still to catch up in React: 21 (looks already seen), 23 (reaction counts visible to the author only, name hidden by default), 26 (other people's profiles), 28 (page not found, unexpected error).
+
+Next: **36, photo storage**. It needs the user's explicit agreement (real photos, possibly of minors), so it is not started.
