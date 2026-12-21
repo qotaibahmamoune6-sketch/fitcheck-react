@@ -221,7 +221,7 @@ Decisions taken alone (the user gave free rein, 2026-12-21):
 - Welcome slogan: "Share • Ask • Style", taken from the Figma board.
 - **Search by pseudo removed from Découvrir.** Phase 27 of the validated plan rules out searching for people (privacy, minors). Filtering by occasion stays.
 - **Collections (phases 24-25, already validated in the plan):** "+ Nouvelle collection" creates a private collection (1 to 30 characters, no duplicate, case ignored, error tied to the field). An open collection can be renamed. The bookmark on Fil and Découvrir now opens a sheet: "Enregistrés", a check box for each collection, and a new collection created there is checked straight away. No collection deletion yet (phase 44).
-- Collections and saved looks stay in the browser (lost on reload). Saving them on the server is phase 39.
+- Collections and saved looks stayed in the browser (lost on reload). Since phases 37-39 they are on the server when signed in.
 
 Verified results (2026-12-21, local):
 - `react7.cjs` (demo, 4 widths, axe included, plus the collection sheet and an open collection): 289 PASS, 0 FAIL.
@@ -234,10 +234,35 @@ Verified results (2026-12-21, local):
 - **Other people's profiles (phase 26 of the plan):** on Fil, touching the author of a look opens their profile: avatar, @pseudo, the looks you are allowed to see right now (each opens full screen). No counters, no follow button. "Retour" brings you back to the same look. `react7.cjs`: 297 PASS, 0 FAIL.
 - Collection sheet: the privacy note appeared twice; one copy removed.
 
+## Phases 37-39 — Choices kept on the server (2026-12-21)
+
+**Phase 36 (photo storage) is set aside, on the user's decision (2026-12-21):** no real photos are sent. The demo keeps its current images; signed-in stories keep the "Photo pas encore partagée" placeholder.
+
+Done, signed in only (the demo still keeps everything in the tab):
+- **37, J'aime / Passer:** one decision per look and per person (`swipes`, key viewer + story). A new choice replaces the old one. Looks already decided on an earlier visit are left out of Fil; "Revoir les looks" shows them again. Only the person who swiped can read it: the author never sees who passed.
+- **38, reactions:** one per person and per story (`reactions`). The server copies the "Réagir avec ton identité ?" setting itself, and changing the setting applies to reactions already sent. Limit: 60 reactions sent or changed per hour (removing one is not counted). The author reads them only through `reactions_on_my_story`: the kind of each reaction, and a pseudo only when that person chose to show it. **This also closes phase 23:** in Profil → Stories, touching one of your stories opens "Réactions sur ta …" (count per reaction, names that were chosen). No ranking, no total across people.
+- **39, Enregistrés and collections:** `saved_looks`, `collections` (1-30 characters, unique per person regardless of case, 50 maximum) and `collection_items`. Readable and changeable by their owner only.
+
+Rules (migrations in `supabase/migrations/`):
+- You can like, react, save or file a look only if the stories rules let you see it (audience, Squad, expiry, moderation). You cannot like or react to your own looks.
+- Once a story expires, it disappears from Enregistrés and collections at once. The rows stay in the database until the story is deleted (purge not done yet).
+- The screen changes immediately; if the server refuses or the connection is down, it goes back and says so.
+- A first version of the tables linked them to `profiles`; the API then refused the stories list (several possible links between stories and profiles), and Fil showed "Les looks n'ont pas pu être chargés" for signed-in people for a few minutes, on GitHub Pages and on the old Netlify app. Fixed on the server by linking the new tables to the account (`auth.users`) instead; the React app also names the link explicitly.
+
+Limits:
+- Deleting a collection is not offered (phase 44 decision still open).
+- Who passed or liked is private, but these rows are kept as long as the story exists; the database backups keep copies for their own duration.
+- The reaction limit and the 50-collection limit are guesses for the pilot, not measured.
+
+Tests (live, test accounts, fictional data, cleaned up afterwards):
+- `react9.cjs`: 37 PASS, 0 FAIL. Like, reaction, save and a new collection from the sheet; everything is back after a reload; the liked look does not come back in Fil; renaming (duplicate refused, also by the server); access refused for a Squad story you cannot see, for someone else's collection, for your own story, for visitors; the author sees 1 🔥 without a name, then the name once chosen, then anonymous again; reaction removed; Passer replaces J'aime; offline: the change is undone and explained.
+- `react8.cjs` (accounts, publishing): 45 PASS, 0 FAIL. `react7.cjs` (demo, 4 widths, axe): 297 PASS, 0 FAIL.
+- Not checked with axe: the new "Réactions sur ta …" sheet (same components as the collections sheet).
+
 ## Remaining phases
 
-Follows the plan of the original app (its ROADMAP, phase tracking table). Phases 1-35 exist there; this React version has caught up on 24-25 and has Supabase accounts and stories (33-35).
+Follows the plan of the original app (its ROADMAP, phase tracking table). Done in React: 21-25, 26-28, 33-35, 37-39.
 
-Still to catch up in React: 23 (reaction counts for the author, after phase 38). Phase 21 is covered by "Revoir les looks" at the end of Fil.
+Set aside: **36, photo storage** (user's decision).
 
-Next: **36, photo storage**. It needs the user's explicit agreement (real photos, possibly of minors), so it is not started.
+Next: **40, access rules review** (checking every table against the rules in one place), then 41 report, 42 block, 43 moderation.

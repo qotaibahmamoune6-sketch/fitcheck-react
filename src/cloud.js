@@ -66,7 +66,7 @@ export class CloudError extends Error {
   constructor(code, message, status) { super(message || code); this.code = code; this.status = status || 0; }
 }
 
-async function cloudFetch(path, { method = "GET", body, auth = true, retried = false } = {}) {
+async function cloudFetch(path, { method = "GET", body, auth = true, retried = false, prefer } = {}) {
   if (auth) await ensureFreshSession();
   let res;
   try {
@@ -76,6 +76,7 @@ async function cloudFetch(path, { method = "GET", body, auth = true, retried = f
         apikey: CLOUD.key,
         "Content-Type": "application/json",
         ...(auth && session ? { Authorization: "Bearer " + session.access_token } : {}),
+        ...(prefer ? { Prefer: prefer } : {}),
       },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
@@ -86,7 +87,7 @@ async function cloudFetch(path, { method = "GET", body, auth = true, retried = f
   const text = await res.text();
   if (text) { try { data = JSON.parse(text); } catch { data = text; } }
   if (res.status === 401 && auth && !retried) {
-    if (await refreshSession()) return cloudFetch(path, { method, body, auth, retried: true });
+    if (await refreshSession()) return cloudFetch(path, { method, body, auth, retried: true, prefer });
     expire();
     throw new CloudError("session_expired", "Session expired", 401);
   }
@@ -192,7 +193,7 @@ export async function fetchMe() {
 /** Stories the server lets me see (audience, Squad and expiry are decided on the server), with their authors. */
 export function fetchStories() {
   return cloudFetch("/rest/v1/stories?select=id,author_id,format,audience,occasion,alt_text,published_at,expires_at," +
-    "author:profiles(id,pseudo,avatar_color,bio)&order=published_at.desc&limit=100");
+    "author:profiles!stories_author_id_fkey(id,pseudo,avatar_color,bio)&order=published_at.desc&limit=100");
 }
 
 /** The server sets the publication time and the end of visibility (Mstory refused less than a minute before noon). */
@@ -209,6 +210,63 @@ export function saveBio(id, bio) {
 
 export function saveShowName(id, showName) {
   return cloudFetch("/rest/v1/settings?id=eq." + id, { method: "PATCH", body: { show_name_with_reactions: showName } });
+}
+
+/* ---------- Phases 37 to 39: my choices, kept on the server and readable by me only ---------- */
+
+/** Likes/passes, my reactions, "Enregistrés" and my collections. Expired stories are not returned (server rules). */
+export async function fetchActivity() {
+  const [swipes, reactions, saved, collections] = await Promise.all([
+    cloudFetch("/rest/v1/swipes?select=story_id,choice"),
+    cloudFetch("/rest/v1/reactions?select=story_id,kind,show_name"),
+    cloudFetch("/rest/v1/saved_looks?select=story_id&order=added_at.desc"),
+    cloudFetch("/rest/v1/collections?select=id,name,collection_items(story_id)&order=created_at"),
+  ]);
+  return {
+    decided: Object.fromEntries(swipes.map((r) => [r.story_id, r.choice])),
+    reacted: Object.fromEntries(reactions.map((r) => [r.story_id, { key: r.kind, named: r.show_name }])),
+    saved: saved.map((r) => r.story_id),
+    collections: collections.map((c) => ({ id: c.id, name: c.name, looks: (c.collection_items || []).map((i) => i.story_id) })),
+  };
+}
+
+const UPSERT = "resolution=merge-duplicates,return=minimal";
+
+/** One decision per look: a new swipe replaces the old one (phase 37). */
+export function saveSwipe(storyId, choice) {
+  return cloudFetch("/rest/v1/swipes", { method: "POST", body: { story_id: storyId, choice }, prefer: UPSERT });
+}
+
+/** One reaction per look; null removes it. The server copies my name setting and limits changes to 60 an hour. */
+export function saveReaction(storyId, kind) {
+  if (!kind) return cloudFetch("/rest/v1/reactions?story_id=eq." + storyId, { method: "DELETE" });
+  return cloudFetch("/rest/v1/reactions", { method: "POST", body: { story_id: storyId, kind }, prefer: UPSERT });
+}
+
+/** For the author only: the kind of each reaction, and a pseudo only when that person chose to show it. */
+export function fetchReceivedReactions(storyId) {
+  return cloudFetch("/rest/v1/rpc/reactions_on_my_story", { method: "POST", body: { p_story: storyId } });
+}
+
+export function setSavedLook(storyId, on) {
+  return on
+    ? cloudFetch("/rest/v1/saved_looks", { method: "POST", body: { story_id: storyId }, prefer: "return=minimal" })
+    : cloudFetch("/rest/v1/saved_looks?story_id=eq." + storyId, { method: "DELETE" });
+}
+
+export async function addCollection(name) {
+  const rows = await cloudFetch("/rest/v1/collections?select=id,name", { method: "POST", body: { name }, prefer: "return=representation" });
+  return rows[0];
+}
+
+export function renameCollectionOnServer(id, name) {
+  return cloudFetch("/rest/v1/collections?id=eq." + id, { method: "PATCH", body: { name } });
+}
+
+export function setInCollection(collectionId, storyId, on) {
+  return on
+    ? cloudFetch("/rest/v1/collection_items", { method: "POST", body: { collection_id: collectionId, story_id: storyId }, prefer: "return=minimal" })
+    : cloudFetch("/rest/v1/collection_items?collection_id=eq." + collectionId + "&story_id=eq." + storyId, { method: "DELETE" });
 }
 
 /* Shown while photos are not sent to the server (photo storage is not authorized yet): never a fake outfit. */

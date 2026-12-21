@@ -10,6 +10,7 @@ import { SignIn, SignUp, CheckEmail } from "./Auth";
 import {
   initialMode, startNotice, setOnSessionExpired, enterDemo, leaveDemo, signOut, fetchMe, fetchStories, publishStory,
   saveBio, saveShowName, setPassword, toLook, TO_SERVER_OCCASION, PENDING_PHOTO,
+  fetchActivity, saveSwipe, saveReaction, fetchReceivedReactions, setSavedLook, addCollection, renameCollectionOnServer, setInCollection,
 } from "./cloud";
 import "./index.css";
 
@@ -54,7 +55,9 @@ export default function App() {
   const [feed, setFeed] = useState("ready");               // "loading" | "ready" | "error" (signed in)
   const [liked, setLiked] = useState([]);
   const [saved, setSaved] = useState([]);
-  const [collections, setCollections] = useState([]); // [{ id, name, looks: [lookId] }], private, kept in this browser only
+  const [collections, setCollections] = useState([]); // [{ id, name, looks: [lookId] }], private (demo: this tab only; signed in: on the server)
+  const [seen, setSeen] = useState([]);               // signed in: looks already liked or passed before this visit, left out of Fil (phase 37)
+  const [received, setReceived] = useState(null);     // my story whose reactions are open
   const [sheet, setSheet] = useState(null);           // look being added to collections
   const [person, setPerson] = useState(null);         // pseudo whose profile is open (phase 26)
   const [reacted, setReacted] = useState({}); // { lookId: { key, named } }
@@ -76,10 +79,11 @@ export default function App() {
   async function loadFeed() {
     setFeed((f) => (f === "ready" && cloudLooks.length ? f : "loading"));
     try {
-      const [account, rows] = await Promise.all([me ? Promise.resolve(me) : fetchMe(), fetchStories()]);
+      const [account, rows, act] = await Promise.all([me ? Promise.resolve(me) : fetchMe(), fetchStories(), fetchActivity()]);
       setMe(account);
       if (!me) setNamed(account.showName);
       setCloudLooks(rows.map((r) => toLook(r, account.id)));
+      applyActivity(act);
       setFeed("ready");
       return account;
     } catch (err) {
@@ -87,13 +91,30 @@ export default function App() {
       return null;
     }
   }
+  /* My earlier choices (phases 37 to 39), read back from the server. */
+  function applyActivity(act) {
+    setLiked(Object.keys(act.decided).filter((id) => act.decided[id] === "like"));
+    setSeen(Object.keys(act.decided));
+    setReacted(act.reacted);
+    setSaved(act.saved);
+    setCollections(act.collections);
+  }
+  /* Signed in: the screen changes at once; if the server refuses, it is put back and said. */
+  function persist(send, undo, failed = "Pas enregistré : vérifie ta connexion et réessaie.") {
+    if (mode !== "cloud") return;
+    send().catch((err) => {
+      if (err.code === "session_expired") return;
+      if (undo) undo();
+      notify(err.code === "too_many" ? "Trop de changements en peu de temps. Réessaie dans un moment." : failed);
+    });
+  }
   function cloudStart(message) {
     setMode("cloud"); setMe(null); setCloudLooks([]); setFeed("loading"); go("Home");
     (async () => {
-      const [account, rows] = await Promise.all([fetchMe(), fetchStories()]).catch((err) => { if (err.code !== "session_expired") setFeed("error"); return [null, null]; });
+      const [account, rows, act] = await Promise.all([fetchMe(), fetchStories(), fetchActivity()]).catch((err) => { if (err.code !== "session_expired") setFeed("error"); return [null, null, null]; });
       if (!account) return;
       setMe(account); setNamed(account.showName);
-      setCloudLooks(rows.map((r) => toLook(r, account.id))); setFeed("ready");
+      setCloudLooks(rows.map((r) => toLook(r, account.id))); applyActivity(act); setFeed("ready");
       if (message) notify(message + " · " + account.pseudo);
     })();
   }
@@ -108,12 +129,21 @@ export default function App() {
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   function startDemo() { enterDemo(); setMode("demo"); go("Home"); notify("Démo : données fictives, rien n’est envoyé"); }
-  function endDemo() { leaveDemo(); setMode("guest"); setDemoLooks(MY_LOOKS); setSaved([]); setLiked([]); setReacted({}); go("Welcome"); }
-  async function logOut() { await signOut(); setMode("guest"); setMe(null); setCloudLooks([]); setSaved([]); setLiked([]); setReacted({}); go("Welcome"); notify("Tu es déconnecté·e sur cet appareil"); }
+  function forget() { setSaved([]); setLiked([]); setReacted({}); setCollections([]); setSeen([]); setReceived(null); }
+  function endDemo() { leaveDemo(); setMode("guest"); setDemoLooks(MY_LOOKS); forget(); go("Welcome"); }
+  async function logOut() { await signOut(); setMode("guest"); setMe(null); setCloudLooks([]); forget(); go("Welcome"); notify("Tu es déconnecté·e sur cet appareil"); }
 
   function like(look) {
+    const was = liked.includes(look.id);
     setLiked((old) => (old.includes(look.id) ? old : [...old, look.id]));
     notify(`Tu aimes le look de @${look.user}`);
+    persist(() => saveSwipe(look.id, "like"), () => { if (!was) setLiked((old) => old.filter((x) => x !== look.id)); }, "Ton J’aime n’a pas été enregistré. Réessaie.");
+  }
+  function pass(look) {
+    const was = liked.includes(look.id);
+    setLiked((old) => old.filter((x) => x !== look.id));
+    notify("Look passé");
+    persist(() => saveSwipe(look.id, "pass"), () => { if (was) setLiked((old) => [...old, look.id]); }, "Ton choix n’a pas été enregistré. Réessaie.");
   }
   /* Collection names: 1 to 30 characters, no duplicate (case ignored, fixed album names included). Phase 25. */
   function nameError(name, exceptId) {
@@ -124,17 +154,33 @@ export default function App() {
     if (taken.some((t) => t.toLowerCase() === n.toLowerCase())) return "Tu as déjà une collection avec ce nom.";
     return "";
   }
-  function createCollection(name, lookId) {
+  function serverNameError(err) {
+    return err.code === "23505" ? "Tu as déjà une collection avec ce nom."
+      : err.code === "too_many" ? "50 collections maximum."
+      : "La collection n’a pas pu être enregistrée. Vérifie ta connexion et réessaie.";
+  }
+  async function createCollection(name, lookId) {
     const err = nameError(name);
     if (err) return { error: err };
-    const id = "c" + Date.now();
-    setCollections((old) => [...old, { id, name: name.trim(), looks: lookId ? [lookId] : [] }]);
-    notify(lookId ? `Ajouté à « ${name.trim()} »` : `Collection « ${name.trim()} » créée`);
+    const n = name.trim();
+    let id = "c" + Date.now();
+    let added = !!lookId;
+    if (mode === "cloud") {
+      try { id = (await addCollection(n)).id; } catch (e) {
+        return { error: e.code === "session_expired" ? "" : serverNameError(e) };
+      }
+      if (lookId) added = await setInCollection(id, lookId, true).then(() => true, () => false);
+    }
+    setCollections((old) => [...old, { id, name: n, looks: added ? [lookId] : [] }]);
+    notify(added ? `Ajouté à « ${n} »` : lookId ? `Collection « ${n} » créée, mais le look n’a pas pu y être ajouté` : `Collection « ${n} » créée`);
     return { id };
   }
-  function renameCollection(id, name) {
+  async function renameCollection(id, name) {
     const err = nameError(name, id);
     if (err) return err;
+    if (mode === "cloud") {
+      try { await renameCollectionOnServer(id, name.trim()); } catch (e) { return e.code === "session_expired" ? "" : serverNameError(e); }
+    }
     setCollections((old) => old.map((c) => (c.id === id ? { ...c, name: name.trim() } : c)));
     notify("Collection renommée");
     return "";
@@ -142,19 +188,25 @@ export default function App() {
   function toggleInCollection(id, look) {
     const col = collections.find((c) => c.id === id);
     const has = col.looks.includes(look.id);
-    setCollections((old) => old.map((c) => (c.id === id ? { ...c, looks: has ? c.looks.filter((x) => x !== look.id) : [...c.looks, look.id] } : c)));
+    const flip = (remove) => setCollections((old) => old.map((c) => (c.id === id ? { ...c, looks: remove ? c.looks.filter((x) => x !== look.id) : [...c.looks, look.id] } : c)));
+    flip(has);
     notify(has ? `Retiré de « ${col.name} »` : `Ajouté à « ${col.name} »`);
+    persist(() => setInCollection(id, look.id, !has), () => flip(!has));
   }
   function toggleSave(look) {
     const isSaved = saved.includes(look.id);
-    setSaved((old) => (isSaved ? old.filter((id) => id !== look.id) : [...old, look.id]));
+    const flip = (remove) => setSaved((old) => (remove ? old.filter((x) => x !== look.id) : [...old, look.id]));
+    flip(isSaved);
     notify(isSaved ? "Retiré des Enregistrés" : "Ajouté aux Enregistrés");
+    persist(() => setSavedLook(look.id, !isSaved), () => flip(!isSaved));
   }
   function react(look, key, asNamed) {
-    const same = reacted[look.id]?.key === key;
+    const before = reacted[look.id] || null;
+    const same = before?.key === key;
     setReacted((old) => ({ ...old, [look.id]: same ? null : { key, named: asNamed } }));
     const r = REACTIONS.find((x) => x.key === key);
     notify(same ? "Réaction retirée" : `${r.emoji} envoyé${asNamed ? "" : " sans ton nom"}`);
+    persist(() => saveReaction(look.id, same ? null : key), () => setReacted((old) => ({ ...old, [look.id]: before })), "Ta réaction n’a pas été enregistrée. Réessaie.");
   }
   function changeNamed(value) {
     setNamed(value);
@@ -207,6 +259,7 @@ export default function App() {
     ? { pseudo: me ? me.pseudo : "…", bio: me ? me.bio : "", email: me && me.email, ageBand: me && me.ageBand, followers: null, following: null }
     : { pseudo: ME.pseudo, bio: demoBio, followers: ME.followers, following: ME.following };
   const kept = [...saved, ...collections.flatMap((c) => c.looks)];
+  const fresh = others.filter((l) => !seen.includes(l.id)); // Fil: one decision per look, no repeats (phase 37)
   const status = cloud && feed !== "ready" ? <FeedStatus state={feed} onRetry={loadFeed} /> : null;
 
   return (
@@ -214,12 +267,12 @@ export default function App() {
       <main className="screen">
         {!cloud && <p className="mode-badge">Démo · données fictives</p>}
         {person && <PersonProfile user={person} looks={others.filter((l) => l.user === person)} onBack={() => { setPerson(null); window.scrollTo(0, 0); }} onOpen={setViewer} />}
-        {!person && screen === "Home" && (status || <HomeFeed looks={others} cloud={cloud} liked={liked} onLike={like} saved={kept} onSave={setSheet} onPerson={(u) => { setPerson(u); window.scrollTo(0, 0); }} reacted={reacted} onReact={(look, key) => react(look, key, named)} onOpen={setViewer} go={go} notify={notify} />)}
-        {!person && screen === "Discover" && (status || <Discover looks={others} liked={liked} onLike={like} saved={kept} onSave={setSheet} onOpen={setViewer} notify={notify} />)}
+        {!person && screen === "Home" && (status || <HomeFeed looks={fresh} hidden={others.length - fresh.length} onReview={() => setSeen([])} cloud={cloud} liked={liked} onLike={like} onPass={pass} saved={kept} onSave={setSheet} onPerson={(u) => { setPerson(u); window.scrollTo(0, 0); }} reacted={reacted} onReact={(look, key) => react(look, key, named)} onOpen={setViewer} go={go} notify={notify} />)}
+        {!person && screen === "Discover" && (status || <Discover looks={others} liked={liked} onLike={like} onPass={pass} saved={kept} onSave={setSheet} onOpen={setViewer} notify={notify} />)}
         {!person && screen === "Shoot" && <Publish cloud={cloud} avatar={cloud ? null : ME_PHOTO} pseudo={profile.pseudo} onBack={() => go("Home")} onPublish={publish} />}
         {!person && screen === "Collections" && <MyLooks myLooks={mine} savedLooks={others.filter((l) => saved.includes(l.id))} allLooks={others} collections={collections} onCreate={createCollection} onRename={renameCollection} avatar={cloud ? null : ME_PHOTO} pseudo={profile.pseudo} notify={notify} />}
         {!person && screen === "Profile" && (
-          <Profile profile={profile} myLooks={mine} savedCount={saved.length} onBio={updateBio} cloud={cloud} onLogOut={logOut} onEndDemo={endDemo} />
+          <Profile profile={profile} myLooks={mine} savedCount={saved.length} onBio={updateBio} cloud={cloud} onLogOut={logOut} onEndDemo={endDemo} onReceived={setReceived} />
         )}
       </main>
 
@@ -233,6 +286,7 @@ export default function App() {
       </nav>
 
       {sheet && <SaveSheet look={sheet} saved={saved.includes(sheet.id)} collections={collections} onSaved={() => toggleSave(sheet)} onToggle={(id) => toggleInCollection(id, sheet)} onCreate={(name) => createCollection(name, sheet.id)} onClose={() => setSheet(null)} />}
+      {received && <ReceivedSheet look={received} onClose={() => setReceived(null)} />}
       {viewer && <ReactionViewer look={viewer} me={profile.pseudo} current={reacted[viewer.id]} onReact={react} named={named} setNamed={changeNamed} onClose={() => setViewer(null)} />}
       <div className="toast" role="status" aria-live="polite" hidden={!notice}>{notice}</div>
     </div>
@@ -287,7 +341,7 @@ function OccIcon({ occasion }) {
 }
 
 /* ---------- Discover ---------- */
-function Discover({ looks, liked, onLike, saved, onSave, onOpen, notify }) {
+function Discover({ looks, liked, onLike, onPass, saved, onSave, onOpen, notify }) {
   const [filter, setFilter] = useState("All");
   const [index, setIndex] = useState(0);
   const [dx, setDx] = useState(0);
@@ -298,7 +352,7 @@ function Discover({ looks, liked, onLike, saved, onSave, onOpen, notify }) {
 
   function choose(f) { setFilter(f); setIndex(0); }
   function decide(like) {
-    if (like) onLike(look); else notify("Look passé");
+    if (like) onLike(look); else onPass(look);
     setIndex((i) => i + 1);
   }
   function down(e) {
@@ -368,7 +422,7 @@ function Discover({ looks, liked, onLike, saved, onSave, onOpen, notify }) {
 }
 
 /* ---------- Fil (Home): stories, then one look at a time (Passer / J'aime) ---------- */
-function HomeFeed({ looks, cloud, liked, onLike, saved, onSave, onPerson, reacted, onReact, onOpen, go, notify }) {
+function HomeFeed({ looks, hidden, onReview, cloud, liked, onLike, onPass, saved, onSave, onPerson, reacted, onReact, onOpen, go, notify }) {
   const [index, setIndex] = useState(0);
   const [dx, setDx] = useState(0);
   const start = useRef(null);
@@ -379,7 +433,7 @@ function HomeFeed({ looks, cloud, liked, onLike, saved, onSave, onPerson, reacte
   const look = looks[index];
 
   function decide(likeIt) {
-    if (likeIt) onLike(look); else notify("Look passé");
+    if (likeIt) onLike(look); else onPass(look);
     setIndex((i) => i + 1);
   }
   function down(e) {
@@ -460,9 +514,9 @@ function HomeFeed({ looks, cloud, liked, onLike, saved, onSave, onPerson, reacte
         </>
       ) : (
         <section className="empty">
-          <h2>{looks.length ? "Tu as tout vu" : "Aucun look pour l’instant"}</h2>
-          <p>{looks.length ? "Les nouveaux looks arrivent quand ta Squad publie." : "Les looks de ta Squad et les looks publics apparaissent ici tant qu’ils sont visibles."}</p>
-          {looks.length ? <button type="button" className="btn-primary" onClick={() => setIndex(0)}>Revoir les looks</button>
+          <h2>{looks.length || hidden ? "Tu as tout vu" : "Aucun look pour l’instant"}</h2>
+          <p>{looks.length || hidden ? "Les nouveaux looks arrivent quand ta Squad publie." : "Les looks de ta Squad et les looks publics apparaissent ici tant qu’ils sont visibles."}</p>
+          {looks.length || hidden ? <button type="button" className="btn-primary" onClick={() => { setIndex(0); onReview(); }}>Revoir les looks</button>
             : <button type="button" className="btn-primary" onClick={() => go("Shoot")}>Publier un look</button>}
         </section>
       )}
@@ -596,7 +650,7 @@ function MyLooks({ myLooks, savedLooks, allLooks, collections, onCreate, onRenam
         <HeadAvatar avatar={avatar} pseudo={pseudo} size={42} />
       </header>
       {creating
-        ? <NameForm label="Nom de la nouvelle collection" initial="" submitLabel="Créer" onCancel={() => setCreating(false)} onSubmit={(n) => { const r = onCreate(n); if (!r.error) setCreating(false); return r.error || ""; }} />
+        ? <NameForm label="Nom de la nouvelle collection" initial="" submitLabel="Créer" onCancel={() => setCreating(false)} onSubmit={async (n) => { const r = await onCreate(n); if (!r.error) setCreating(false); return r.error || ""; }} />
         : <button type="button" className="new-collection" aria-expanded={false} onClick={() => setCreating(true)}>+ Nouvelle collection</button>}
       <ul className="albums">
         {albums.map((a) => {
@@ -619,19 +673,24 @@ function MyLooks({ myLooks, savedLooks, allLooks, collections, onCreate, onRenam
 function NameForm({ label, initial, submitLabel, onSubmit, onCancel }) {
   const [name, setName] = useState(initial);
   const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
   const id = "nf" + useId().replace(/:/g, "");
-  function submit(e) {
+  async function submit(e) {
     e.preventDefault();
-    const err = onSubmit(name);
+    if (busy) return;
+    setBusy(true);
+    const err = await onSubmit(name);
+    setBusy(false);
     setError(err);
     if (err) document.getElementById(id)?.focus();
+    else if (!initial) setName("");
   }
   return (
     <form className="name-form" onSubmit={submit} noValidate>
       <label htmlFor={id} className="field-name">{label}</label>
       <div className="pw-row">
         <input id={id} value={name} maxLength={40} onChange={(e) => setName(e.target.value)} autoFocus={!initial} aria-invalid={!!error || undefined} aria-describedby={error ? id + "-err" : id + "-hint"} />
-        <button type="submit" className="btn-small">{submitLabel}</button>
+        <button type="submit" className="btn-small" aria-busy={busy || undefined}>{submitLabel}</button>
       </div>
       {error ? <p className="field-error light" id={id + "-err"}>{error}</p> : <p className="field-note" id={id + "-hint"}>1 à 30 caractères. Tes collections sont privées.</p>}
       {onCancel && <button type="button" className="btn-link dark" onClick={onCancel}>Annuler</button>}
@@ -661,7 +720,7 @@ function SaveSheet({ look, saved, collections, onSaved, onToggle, onCreate, onCl
           <li key={c.id}><label className="check light"><input type="checkbox" checked={c.looks.includes(look.id)} onChange={() => onToggle(c.id)} />{c.name}</label></li>
         ))}
       </ul>
-      <NameForm label="Ou dans une nouvelle collection" initial="" submitLabel="Créer" onSubmit={(n) => onCreate(n).error || ""} />
+      <NameForm label="Ou dans une nouvelle collection" initial="" submitLabel="Créer" onSubmit={async (n) => (await onCreate(n)).error || ""} />
     </dialog>
   );
 }
@@ -689,7 +748,7 @@ function PersonProfile({ user, looks, onBack, onOpen }) {
 }
 
 /* ---------- Profile ---------- */
-function Profile({ profile, myLooks, savedCount, onBio, cloud, onLogOut, onEndDemo }) {
+function Profile({ profile, myLooks, savedCount, onBio, cloud, onLogOut, onEndDemo, onReceived }) {
   const [tab, setTab] = useState("Looks");
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(profile.bio);
@@ -749,7 +808,9 @@ function Profile({ profile, myLooks, savedCount, onBio, cloud, onLogOut, onEndDe
           </ul>
         )}
         {tab === "Stories" && (stories.length
-          ? <ul className="grid-3">{stories.map((l) => <li key={l.id}><img src={l.image} alt={l.alt} /><span className="pill pill-light small-pill">{l.kind} · {l.hoursLeft} h</span></li>)}</ul>
+          ? <ul className="grid-3">{stories.map((l) => <li key={l.id}>{cloud
+              ? <button type="button" className="tile-btn" onClick={() => onReceived(l)} aria-label={`Réactions reçues sur ta ${l.kind} ${OCC_FR[l.occasion] || ""}`}><img src={l.image} alt="" /></button>
+              : <img src={l.image} alt={l.alt} />}<span className="pill pill-light small-pill">{l.kind} · {l.hoursLeft} h</span></li>)}</ul>
           : <section className="empty"><h2>Aucune story en ce moment</h2><p>Tes Mstory et Dstory s’affichent ici jusqu’à leur fin.</p></section>)}
       </div>
     </div>
@@ -833,6 +894,41 @@ function ReactionViewer({ look, me, current, onReact, named, setNamed, onClose }
         <button type="button" role="switch" aria-checked={named} aria-labelledby="identity-label" className="switch" onClick={() => setNamed(!named)}><span /></button>
       </div>
       <p className="identity-note">{named ? `@${look.user} voit que ${me} a réagi.` : `@${look.user} voit la réaction, pas ton nom.`}</p>
+    </dialog>
+  );
+}
+
+/* Phase 38, for the author: how many reactions of each kind, and the pseudos of the people who chose to show it.
+   Never who passed, never a ranking. */
+function ReceivedSheet({ look, onClose }) {
+  const ref = useRef(null);
+  const [rows, setRows] = useState(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    const d = ref.current;
+    d.showModal?.();
+    const cancel = (e) => { e.preventDefault(); onClose(); };
+    d.addEventListener("cancel", cancel);
+    fetchReceivedReactions(look.id).then(setRows, () => setFailed(true));
+    return () => d.removeEventListener("cancel", cancel);
+  }, [look.id, onClose]);
+  const named = rows ? rows.filter((r) => r.pseudo) : [];
+  return (
+    <dialog ref={ref} className="sheet" aria-labelledby="received-title">
+      <div className="sheet-head">
+        <h2 id="received-title">Réactions sur ta {look.kind}</h2>
+        <button type="button" className="soft-btn" aria-label="Fermer" onClick={onClose}><X size={20} aria-hidden="true" /></button>
+      </div>
+      {failed ? <p className="field-note">Les réactions n’ont pas pu être chargées. Réessaie plus tard.</p>
+        : !rows ? <p className="field-note" aria-busy="true">Chargement…</p>
+        : !rows.length ? <p className="field-note">Pas encore de réaction.</p>
+        : <>
+          <ul className="list">
+            {REACTIONS.map((r) => <li key={r.key}><span><span aria-hidden="true">{r.emoji} </span>{r.label}</span><span>{rows.filter((x) => x.kind === r.key).length}</span></li>)}
+          </ul>
+          {named.length > 0 && <p className="field-note">Ont choisi de montrer leur nom : {named.map((r) => "@" + r.pseudo).join(", ")}.</p>}
+          <p className="field-note">Les autres réactions sont anonymes. Personne ne voit qui a passé ton look.</p>
+        </>}
     </dialog>
   );
 }
