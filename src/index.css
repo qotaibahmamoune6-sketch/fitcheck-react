@@ -438,3 +438,4 @@ fieldset.field legend { padding: 0; margin-bottom: 8px; }
 .sheet-list li + li { border-top: 1px solid var(--line); }
 .check.light { color: var(--ink); }
 .check.light input { accent-color: var(--purple); }
+.crash { display: flex; flex-direction: column; justify-content: center; gap: 24px; }

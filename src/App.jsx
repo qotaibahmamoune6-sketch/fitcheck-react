@@ -60,7 +60,7 @@ export default function App() {
   const [demoLooks, setDemoLooks] = useState(MY_LOOKS);
   const [demoBio, setDemoBio] = useState(ME.bio);
   const [viewer, setViewer] = useState(null);  // look shown full screen for reactions
-  const [named, setNamed] = useState(true);    // react with your identity (last choice is kept)
+  const [named, setNamed] = useState(false);   // react with your identity: off by default (phase 23), last choice is kept
   const [notice, setNotice] = useState(startNotice.toast || "");
   const timer = useRef(0);
 
