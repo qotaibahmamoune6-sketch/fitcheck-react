@@ -424,3 +424,17 @@ fieldset.field legend { padding: 0; margin-bottom: 8px; }
 .soft-btn { width: 44px; height: 44px; }
 .nav-btn { font-size: 11px; }
 .time-pill { font-size: 11px; }
+
+/* Collections (phases 24-25): create, rename, add a look */
+.name-form { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; }
+.name-form .pw-row input { border-color: #dce5db; background: #fff; font-size: 16px; }
+.name-form .pw-row input:focus { outline: none; border-color: var(--purple); box-shadow: 0 0 0 3px rgba(51, 93, 70, .25); }
+.btn-link.dark { color: var(--purple-text); align-self: flex-start; padding: 0; }
+.sheet { border: 0; padding: 18px 20px calc(22px + env(safe-area-inset-bottom)); margin: auto auto 0; width: 100%; max-width: 480px; border-radius: 24px 24px 0 0; background: var(--paper); color: var(--ink); }
+.sheet::backdrop { background: rgba(16, 26, 20, .55); }
+.sheet-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.sheet-head h2 { font-size: 18px; font-weight: 700; }
+.sheet-list { display: flex; flex-direction: column; margin: 10px 0 4px; }
+.sheet-list li + li { border-top: 1px solid var(--line); }
+.check.light { color: var(--ink); }
+.check.light input { accent-color: var(--purple); }

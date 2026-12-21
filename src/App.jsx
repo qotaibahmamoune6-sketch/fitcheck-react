@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import {
-  Home, Sparkle, SquarePlus, User, X, Heart, Zap, Plus, Search, Bell, Settings,
+  Home, Sparkle, SquarePlus, User, X, Heart, Zap, Plus, Bell, Settings,
   ArrowLeft, ArrowRight, Clock, GraduationCap, Sun, PartyPopper, Shapes, Users, Globe,
   Bookmark, Repeat, ChevronRight, ChevronDown, ImageIcon, MoveHorizontal, Check,
 } from "lucide-react";
@@ -20,7 +20,7 @@ const NAV = [
   { name: "Collections", label: "Looks", icon: Bookmark },
   { name: "Profile", label: "Profil", icon: User },
 ];
-const FILTERS = ["For You", "School", "Beach", "Party"];
+const FILTERS = ["All", "School", "Beach", "Party"];
 const OCC_ICON = { School: GraduationCap, Beach: Sun, Party: PartyPopper, Other: Shapes, Redo: Repeat };
 /* Occasion names shown on Fil and Publier (the Figma board is in French). */
 const OCC_FR = { School: "Lycée", Beach: "Plage", Party: "Soirée", Other: "Autre" };
@@ -54,6 +54,8 @@ export default function App() {
   const [feed, setFeed] = useState("ready");               // "loading" | "ready" | "error" (signed in)
   const [liked, setLiked] = useState([]);
   const [saved, setSaved] = useState([]);
+  const [collections, setCollections] = useState([]); // [{ id, name, looks: [lookId] }], private, kept in this browser only
+  const [sheet, setSheet] = useState(null);           // look being added to collections
   const [reacted, setReacted] = useState({}); // { lookId: { key, named } }
   const [demoLooks, setDemoLooks] = useState(MY_LOOKS);
   const [demoBio, setDemoBio] = useState(ME.bio);
@@ -98,19 +100,49 @@ export default function App() {
   useEffect(() => {
     setOnSessionExpired(() => {
       setMode("guest"); setMe(null); setViewer(null);
-      setLoginNotice("Your session has expired. Sign in again.");
+      setLoginNotice("Ta session a expiré. Reconnecte-toi.");
       go("SignIn");
     });
     if (!started.current && initialMode() === "cloud") { started.current = true; cloudStart(startNotice.toast || ""); }
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  function startDemo() { enterDemo(); setMode("demo"); go("Home"); notify("Demo: fictional data only, nothing is sent"); }
+  function startDemo() { enterDemo(); setMode("demo"); go("Home"); notify("Démo : données fictives, rien n’est envoyé"); }
   function endDemo() { leaveDemo(); setMode("guest"); setDemoLooks(MY_LOOKS); setSaved([]); setLiked([]); setReacted({}); go("Welcome"); }
-  async function logOut() { await signOut(); setMode("guest"); setMe(null); setCloudLooks([]); setSaved([]); setLiked([]); setReacted({}); go("Welcome"); notify("You are signed out on this device"); }
+  async function logOut() { await signOut(); setMode("guest"); setMe(null); setCloudLooks([]); setSaved([]); setLiked([]); setReacted({}); go("Welcome"); notify("Tu es déconnecté·e sur cet appareil"); }
 
   function like(look) {
     setLiked((old) => (old.includes(look.id) ? old : [...old, look.id]));
     notify(`Tu aimes le look de @${look.user}`);
+  }
+  /* Collection names: 1 to 30 characters, no duplicate (case ignored, fixed album names included). Phase 25. */
+  function nameError(name, exceptId) {
+    const n = name.trim();
+    if (!n) return "Donne un nom à la collection.";
+    if (n.length > 30) return "30 caractères maximum.";
+    const taken = [...ALBUMS.map((a) => a.name), "Enregistrés", ...collections.filter((c) => c.id !== exceptId).map((c) => c.name)];
+    if (taken.some((t) => t.toLowerCase() === n.toLowerCase())) return "Tu as déjà une collection avec ce nom.";
+    return "";
+  }
+  function createCollection(name, lookId) {
+    const err = nameError(name);
+    if (err) return { error: err };
+    const id = "c" + Date.now();
+    setCollections((old) => [...old, { id, name: name.trim(), looks: lookId ? [lookId] : [] }]);
+    notify(lookId ? `Ajouté à « ${name.trim()} »` : `Collection « ${name.trim()} » créée`);
+    return { id };
+  }
+  function renameCollection(id, name) {
+    const err = nameError(name, id);
+    if (err) return err;
+    setCollections((old) => old.map((c) => (c.id === id ? { ...c, name: name.trim() } : c)));
+    notify("Collection renommée");
+    return "";
+  }
+  function toggleInCollection(id, look) {
+    const col = collections.find((c) => c.id === id);
+    const has = col.looks.includes(look.id);
+    setCollections((old) => old.map((c) => (c.id === id ? { ...c, looks: has ? c.looks.filter((x) => x !== look.id) : [...c.looks, look.id] } : c)));
+    notify(has ? `Retiré de « ${col.name} »` : `Ajouté à « ${col.name} »`);
   }
   function toggleSave(look) {
     const isSaved = saved.includes(look.id);
@@ -125,7 +157,7 @@ export default function App() {
   }
   function changeNamed(value) {
     setNamed(value);
-    if (mode === "cloud" && me) saveShowName(me.id, value).catch(() => notify("Your choice could not be saved on the server"));
+    if (mode === "cloud" && me) saveShowName(me.id, value).catch(() => notify("Ton choix n’a pas pu être enregistré sur le serveur"));
   }
   async function publish(entry) {
     if (mode !== "cloud") {
@@ -147,16 +179,16 @@ export default function App() {
       return null;
     } catch (err) {
       if (err.code === "session_expired") return null;
-      return err.code === "mstory_closed" ? "Mstory closes at noon: choose Dstory. Nothing was published."
-        : err.code === "network" ? "No connection: your story is not published. Your draft is kept, try again."
-        : err.code === "too_many" ? "You already published 10 stories in 24 h. Try again later."
-        : "The story could not be published. Try again in a moment.";
+      return err.code === "mstory_closed" ? "La Mstory ferme à midi : choisis Dstory. Rien n’a été publié."
+        : err.code === "network" ? "Pas de connexion : ta story n’est pas publiée. Ton brouillon est gardé, réessaie."
+        : err.code === "too_many" ? "Tu as déjà publié 10 stories en 24 h. Réessaie plus tard."
+        : "La story n’a pas pu être publiée. Réessaie dans un instant.";
     }
   }
   async function updateBio(value) {
-    if (mode !== "cloud") { setDemoBio(value); notify("Profile updated"); return true; }
-    try { await saveBio(me.id, value); setMe({ ...me, bio: value }); notify("Profile updated"); return true; }
-    catch { notify("Your bio could not be saved. Try again."); return false; }
+    if (mode !== "cloud") { setDemoBio(value); notify("Profil mis à jour"); return true; }
+    try { await saveBio(me.id, value); setMe({ ...me, bio: value }); notify("Profil mis à jour"); return true; }
+    catch { notify("Ta bio n’a pas pu être enregistrée. Réessaie."); return false; }
   }
 
   /* ---------- Not signed in: welcome and account screens only (no member content). ---------- */
@@ -173,16 +205,17 @@ export default function App() {
   const profile = cloud
     ? { pseudo: me ? me.pseudo : "…", bio: me ? me.bio : "", email: me && me.email, ageBand: me && me.ageBand, followers: null, following: null }
     : { pseudo: ME.pseudo, bio: demoBio, followers: ME.followers, following: ME.following };
+  const kept = [...saved, ...collections.flatMap((c) => c.looks)];
   const status = cloud && feed !== "ready" ? <FeedStatus state={feed} onRetry={loadFeed} /> : null;
 
   return (
     <div className="shell">
       <main className="screen">
-        {!cloud && <p className="mode-badge">Demo · fictional data</p>}
-        {screen === "Home" && (status || <HomeFeed looks={others} cloud={cloud} liked={liked} onLike={like} saved={saved} onSave={toggleSave} reacted={reacted} onReact={(look, key) => react(look, key, named)} onOpen={setViewer} go={go} notify={notify} />)}
-        {screen === "Discover" && (status || <Discover looks={others} liked={liked} onLike={like} saved={saved} onSave={toggleSave} onOpen={setViewer} notify={notify} />)}
+        {!cloud && <p className="mode-badge">Démo · données fictives</p>}
+        {screen === "Home" && (status || <HomeFeed looks={others} cloud={cloud} liked={liked} onLike={like} saved={kept} onSave={setSheet} reacted={reacted} onReact={(look, key) => react(look, key, named)} onOpen={setViewer} go={go} notify={notify} />)}
+        {screen === "Discover" && (status || <Discover looks={others} liked={liked} onLike={like} saved={kept} onSave={setSheet} onOpen={setViewer} notify={notify} />)}
         {screen === "Shoot" && <Publish cloud={cloud} avatar={cloud ? null : ME_PHOTO} pseudo={profile.pseudo} onBack={() => go("Home")} onPublish={publish} />}
-        {screen === "Collections" && <MyLooks myLooks={mine} savedLooks={others.filter((l) => saved.includes(l.id))} avatar={cloud ? null : ME_PHOTO} pseudo={profile.pseudo} notify={notify} />}
+        {screen === "Collections" && <MyLooks myLooks={mine} savedLooks={others.filter((l) => saved.includes(l.id))} allLooks={others} collections={collections} onCreate={createCollection} onRename={renameCollection} avatar={cloud ? null : ME_PHOTO} pseudo={profile.pseudo} notify={notify} />}
         {screen === "Profile" && (
           <Profile profile={profile} myLooks={mine} savedCount={saved.length} onBio={updateBio} cloud={cloud} onLogOut={logOut} onEndDemo={endDemo} />
         )}
@@ -197,6 +230,7 @@ export default function App() {
         ))}
       </nav>
 
+      {sheet && <SaveSheet look={sheet} saved={saved.includes(sheet.id)} collections={collections} onSaved={() => toggleSave(sheet)} onToggle={(id) => toggleInCollection(id, sheet)} onCreate={(name) => createCollection(name, sheet.id)} onClose={() => setSheet(null)} />}
       {viewer && <ReactionViewer look={viewer} me={profile.pseudo} current={reacted[viewer.id]} onReact={react} named={named} setNamed={changeNamed} onClose={() => setViewer(null)} />}
       <div className="toast" role="status" aria-live="polite" hidden={!notice}>{notice}</div>
     </div>
@@ -204,12 +238,12 @@ export default function App() {
 }
 
 function FeedStatus({ state, onRetry }) {
-  if (state === "loading") return <section className="empty" aria-busy="true"><Logo size={56} /><h2>Loading looks…</h2></section>;
+  if (state === "loading") return <section className="empty" aria-busy="true"><Logo size={56} /><h2>Chargement des looks…</h2></section>;
   return (
     <section className="empty">
-      <h2>Looks could not be loaded</h2>
-      <p>Check your connection and try again.</p>
-      <button type="button" className="btn-primary" onClick={onRetry}>Try again</button>
+      <h2>Les looks n’ont pas pu être chargés</h2>
+      <p>Vérifie ta connexion et réessaie.</p>
+      <button type="button" className="btn-primary" onClick={onRetry}>Réessayer</button>
     </section>
   );
 }
@@ -225,13 +259,13 @@ function Welcome({ onStart, onSignIn, onDemo }) {
       <div className="welcome-brand">
         <Logo size={72} />
         <h1><Wordmark /></h1>
-        <p className="welcome-slogan">Your Style. Your Community.</p>
+        <p className="welcome-slogan">Share • Ask • Style</p>
       </div>
       <div className="welcome-actions">
-        <button type="button" className="btn-primary" onClick={onStart}>Get Started <ArrowRight size={19} aria-hidden="true" /></button>
-        <button type="button" className="btn-outline" onClick={onSignIn}>Sign In</button>
-        <button type="button" className="btn-link" onClick={onDemo}>Explore the demo</button>
-        <p className="welcome-foot">FitCheck is in test. For people aged 15 and over.</p>
+        <button type="button" className="btn-primary" onClick={onStart}>Commencer <ArrowRight size={19} aria-hidden="true" /></button>
+        <button type="button" className="btn-outline" onClick={onSignIn}>Se connecter</button>
+        <button type="button" className="btn-link" onClick={onDemo}>Découvrir la démo</button>
+        <p className="welcome-foot">FitCheck est en test. Pour les 15 ans et plus.</p>
       </div>
     </main>
   );
@@ -252,19 +286,17 @@ function OccIcon({ occasion }) {
 
 /* ---------- Discover ---------- */
 function Discover({ looks, liked, onLike, saved, onSave, onOpen, notify }) {
-  const [filter, setFilter] = useState("For You");
-  const [query, setQuery] = useState("");
-  const [searching, setSearching] = useState(false);
+  const [filter, setFilter] = useState("All");
   const [index, setIndex] = useState(0);
   const [dx, setDx] = useState(0);
   const start = useRef(null);
 
-  const list = looks.filter((l) => (filter === "For You" || l.occasion === filter) && l.user.includes(query.trim().toLowerCase()));
+  const list = looks.filter((l) => filter === "All" || l.occasion === filter);
   const look = list[index];
 
   function choose(f) { setFilter(f); setIndex(0); }
   function decide(like) {
-    if (like) onLike(look); else notify("Passed");
+    if (like) onLike(look); else notify("Look passé");
     setIndex((i) => i + 1);
   }
   function down(e) {
@@ -285,56 +317,48 @@ function Discover({ looks, liked, onLike, saved, onSave, onOpen, notify }) {
       <header className="top">
         <h1>Découvrir</h1>
         <div className="top-actions">
-          <button type="button" className="ghost-icon" aria-label="Search by pseudo" aria-expanded={searching} onClick={() => { setSearching(!searching); setQuery(""); setIndex(0); }}><Search size={22} aria-hidden="true" /></button>
-          <button type="button" className="ghost-icon" aria-label="Notifications" onClick={() => notify("Notifications are not built yet")}><Bell size={22} aria-hidden="true" /></button>
+          <button type="button" className="ghost-icon" aria-label="Notifications" onClick={() => notify("Les notifications ne sont pas encore disponibles")}><Bell size={22} aria-hidden="true" /></button>
         </div>
       </header>
-      {searching && (
-        <label className="search">
-          <Search size={18} aria-hidden="true" />
-          <span className="sr-only">Search by pseudo</span>
-          <input type="search" placeholder="Search a pseudo" value={query} onChange={(e) => { setQuery(e.target.value); setIndex(0); }} autoFocus />
-        </label>
-      )}
       <div className="chips scroll" role="group" aria-label="Occasion">
-        {FILTERS.map((f) => <Chip key={f} on={filter === f} onClick={() => choose(f)}>{f}</Chip>)}
+        {FILTERS.map((f) => <Chip key={f} on={filter === f} onClick={() => choose(f)}>{f === "All" ? "Pour toi" : OCC_FR[f]}</Chip>)}
       </div>
 
       {look ? (
         <article
           className="deck-card"
-          aria-label={`Look by @${look.user}, ${index + 1} of ${list.length}`}
+          aria-label={`Look de @${look.user}, ${index + 1} sur ${list.length}`}
           style={{ transform: `translateX(${dx}px) rotate(${dx / 24}deg)` }}
           onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}
         >
           <img src={look.image} alt={look.alt} draggable="false" />
           <div className="deck-shade" aria-hidden="true" />
-          {dx > 30 && <span className="swipe-hint like" aria-hidden="true">LIKE</span>}
-          {dx < -30 && <span className="swipe-hint pass" aria-hidden="true">PASS</span>}
+          {dx > 30 && <span className="swipe-hint like" aria-hidden="true">J’AIME</span>}
+          {dx < -30 && <span className="swipe-hint pass" aria-hidden="true">PASSER</span>}
           <span className="pill pill-time"><Clock size={14} aria-hidden="true" />{leftLabel(look)}</span>
           <span className="pill pill-count" aria-hidden="true">{index + 1}/{list.length}</span>
           <div className="deck-author">
             <span className="avatar" aria-hidden="true">{look.user[0].toUpperCase()}</span>
             <div>
-              <p className="deck-user">@{look.user}{liked.includes(look.id) && <span className="liked-mark"> · liked</span>}</p>
-              <p className="deck-occ"><OccIcon occasion={look.occasion} />{look.occasion} · {look.kind}</p>
+              <p className="deck-user">@{look.user}{liked.includes(look.id) && <span className="liked-mark"> · aimé</span>}</p>
+              <p className="deck-occ"><OccIcon occasion={look.occasion} />{OCC_FR[look.occasion] || look.occasion} · {look.kind}</p>
             </div>
           </div>
-          <button type="button" className="add-btn" aria-label={`Save look by @${look.user}`} aria-pressed={saved.includes(look.id)} onClick={() => onSave(look)}>
+          <button type="button" className="add-btn" aria-label={`Enregistrer le look de @${look.user}`} aria-pressed={saved.includes(look.id)} onClick={() => onSave(look)}>
             {saved.includes(look.id) ? <Bookmark size={20} fill="currentColor" aria-hidden="true" /> : <Plus size={22} aria-hidden="true" />}
           </button>
           <div className="deck-actions">
-            <button type="button" className="act act-pass" aria-label="Pass this look" onClick={() => decide(false)}><X size={26} aria-hidden="true" /></button>
-            <button type="button" className="act act-like" aria-label="Like this look" onClick={() => decide(true)}><Heart size={30} fill="currentColor" aria-hidden="true" /></button>
-            <button type="button" className="act act-react" aria-label={`React to look by @${look.user}`} onClick={() => onOpen(look)}><Zap size={24} aria-hidden="true" /></button>
+            <button type="button" className="act act-pass" aria-label="Passer ce look" onClick={() => decide(false)}><X size={26} aria-hidden="true" /></button>
+            <button type="button" className="act act-like" aria-label="J’aime ce look" onClick={() => decide(true)}><Heart size={30} fill="currentColor" aria-hidden="true" /></button>
+            <button type="button" className="act act-react" aria-label={`Réagir au look de @${look.user}`} onClick={() => onOpen(look)}><Zap size={24} aria-hidden="true" /></button>
           </div>
         </article>
       ) : (
         <section className="empty">
           <Logo size={64} />
-          <h2>{list.length ? "You're all caught up" : "No look here"}</h2>
-          <p>{list.length ? "New looks appear when people share them." : "Try another occasion or pseudo."}</p>
-          {list.length > 0 && <button type="button" className="btn-primary" onClick={() => setIndex(0)}>See looks again</button>}
+          <h2>{list.length ? "Tu as tout vu" : "Aucun look ici"}</h2>
+          <p>{list.length ? "Les nouveaux looks arrivent quand les autres en publient." : "Essaie une autre occasion."}</p>
+          {list.length > 0 && <button type="button" className="btn-primary" onClick={() => setIndex(0)}>Revoir les looks</button>}
         </section>
       )}
     </>
@@ -533,10 +557,16 @@ function Publish({ cloud, avatar, pseudo, onBack, onPublish }) {
 }
 
 /* ---------- Mes Looks (Collections) ---------- */
-function MyLooks({ myLooks, savedLooks, avatar, pseudo, notify }) {
+function MyLooks({ myLooks, savedLooks, allLooks, collections, onCreate, onRename, avatar, pseudo }) {
   const [open, setOpen] = useState(null);
-  const albums = [...ALBUMS, { key: "Saved", name: "Enregistrés" }];
-  const looksOf = (key) => (key === "Saved" ? savedLooks : myLooks.filter((l) => l.occasion === key));
+  const [creating, setCreating] = useState(false);
+  const albums = [...ALBUMS, { key: "Saved", name: "Enregistrés" }, ...collections.map((c) => ({ key: c.id, name: c.name, custom: true }))];
+  const looksOf = (key) => {
+    if (key === "Saved") return savedLooks;
+    const col = collections.find((c) => c.id === key);
+    if (col) return [...allLooks, ...myLooks].filter((l) => col.looks.includes(l.id));
+    return myLooks.filter((l) => l.occasion === key);
+  };
 
   if (open) {
     const album = albums.find((a) => a.key === open);
@@ -547,9 +577,10 @@ function MyLooks({ myLooks, savedLooks, avatar, pseudo, notify }) {
           <button type="button" className="soft-btn back" aria-label="Retour à Mes Looks" onClick={() => setOpen(null)}><ArrowLeft size={20} aria-hidden="true" /></button>
           <h1 className="title-left">{album.name}</h1>
         </header>
+        {album.custom && <NameForm key={album.key} label="Renommer la collection" initial={album.name} submitLabel="Renommer" onSubmit={(n) => onRename(album.key, n)} />}
         {looks.length
           ? <ul className="grid-2">{looks.map((l) => <li key={l.id} className="tile"><img src={l.image} alt={l.alt} />{l.user && <span className="tile-name">@{l.user}</span>}</li>)}</ul>
-          : <section className="empty"><h2>Rien ici pour l’instant</h2><p>{open === "Saved" ? "Touche le signet d’un look sur Fil pour l’enregistrer ici." : "Publie un look avec cette occasion pour remplir cet album."}</p></section>}
+          : <section className="empty"><h2>Rien ici pour l’instant</h2><p>{open === "Saved" || album.custom ? "Touche le signet d’un look sur Fil pour l’ajouter ici." : "Publie un look avec cette occasion pour remplir cet album."}</p></section>}
       </>
     );
   }
@@ -560,7 +591,9 @@ function MyLooks({ myLooks, savedLooks, avatar, pseudo, notify }) {
         <h1>Mes Looks</h1>
         <HeadAvatar avatar={avatar} pseudo={pseudo} size={42} />
       </header>
-      <button type="button" className="new-collection" onClick={() => notify("Créer une collection n’est pas encore disponible")}>+ Nouvelle collection</button>
+      {creating
+        ? <NameForm label="Nom de la nouvelle collection" initial="" submitLabel="Créer" onCancel={() => setCreating(false)} onSubmit={(n) => { const r = onCreate(n); if (!r.error) setCreating(false); return r.error || ""; }} />
+        : <button type="button" className="new-collection" aria-expanded={false} onClick={() => setCreating(true)}>+ Nouvelle collection</button>}
       <ul className="albums">
         {albums.map((a) => {
           const looks = looksOf(a.key);
@@ -575,6 +608,58 @@ function MyLooks({ myLooks, savedLooks, avatar, pseudo, notify }) {
         })}
       </ul>
     </>
+  );
+}
+
+/* Name field for creating or renaming a collection: the error is tied to the field. */
+function NameForm({ label, initial, submitLabel, onSubmit, onCancel }) {
+  const [name, setName] = useState(initial);
+  const [error, setError] = useState("");
+  const id = "nf" + useId().replace(/:/g, "");
+  function submit(e) {
+    e.preventDefault();
+    const err = onSubmit(name);
+    setError(err);
+    if (err) document.getElementById(id)?.focus();
+  }
+  return (
+    <form className="name-form" onSubmit={submit} noValidate>
+      <label htmlFor={id} className="field-name">{label}</label>
+      <div className="pw-row">
+        <input id={id} value={name} maxLength={40} onChange={(e) => setName(e.target.value)} autoFocus={!initial} aria-invalid={!!error || undefined} aria-describedby={error ? id + "-err" : id + "-hint"} />
+        <button type="submit" className="btn-small">{submitLabel}</button>
+      </div>
+      {error ? <p className="field-error light" id={id + "-err"}>{error}</p> : <p className="field-note" id={id + "-hint"}>1 à 30 caractères. Tes collections sont privées.</p>}
+      {onCancel && <button type="button" className="btn-link dark" onClick={onCancel}>Annuler</button>}
+    </form>
+  );
+}
+
+/* Add a look to "Enregistrés" and/or private collections (phase 24). */
+function SaveSheet({ look, saved, collections, onSaved, onToggle, onCreate, onClose }) {
+  const ref = useRef(null);
+  useEffect(() => {
+    const d = ref.current;
+    d.showModal?.();
+    const cancel = (e) => { e.preventDefault(); onClose(); };
+    d.addEventListener("cancel", cancel);
+    return () => d.removeEventListener("cancel", cancel);
+  }, [onClose]);
+  return (
+    <dialog ref={ref} className="sheet" aria-labelledby="sheet-title">
+      <div className="sheet-head">
+        <h2 id="sheet-title">Ajouter le look de @{look.user}</h2>
+        <button type="button" className="soft-btn" aria-label="Fermer" onClick={onClose}><X size={20} aria-hidden="true" /></button>
+      </div>
+      <ul className="sheet-list">
+        <li><label className="check light"><input type="checkbox" checked={saved} onChange={onSaved} />Enregistrés</label></li>
+        {collections.map((c) => (
+          <li key={c.id}><label className="check light"><input type="checkbox" checked={c.looks.includes(look.id)} onChange={() => onToggle(c.id)} />{c.name}</label></li>
+        ))}
+      </ul>
+      <NameForm label="Ou dans une nouvelle collection" initial="" submitLabel="Créer" onSubmit={(n) => onCreate(n).error || ""} />
+      <p className="field-note">Tes collections sont privées : personne d’autre ne les voit.</p>
+    </dialog>
   );
 }
 
@@ -597,13 +682,13 @@ function Profile({ profile, myLooks, savedCount, onBio, cloud, onLogOut, onEndDe
     <div className="profile">
       <header className="top profile-top">
         <span className="spacer" />
-        <button type="button" className="ghost-icon" aria-label="Settings" aria-expanded={settings} aria-controls="account-panel" onClick={() => setSettings(!settings)}><Settings size={22} aria-hidden="true" /></button>
+        <button type="button" className="ghost-icon" aria-label="Réglages" aria-expanded={settings} aria-controls="account-panel" onClick={() => setSettings(!settings)}><Settings size={22} aria-hidden="true" /></button>
       </header>
       {settings && (cloud ? <AccountPanel profile={profile} onLogOut={onLogOut} /> : (
         <section className="account" id="account-panel" aria-labelledby="account-title">
-          <h2 id="account-title">Demo mode</h2>
-          <p className="muted">Everything here is fictional, and nothing is saved.</p>
-          <button type="button" className="btn-edit" onClick={onEndDemo}>Leave the demo</button>
+          <h2 id="account-title">Mode démo</h2>
+          <p className="muted">Tout est fictif ici, et rien n’est enregistré.</p>
+          <button type="button" className="btn-edit" onClick={onEndDemo}>Quitter la démo</button>
         </section>
       ))}
       <section className="profile-id">
@@ -613,17 +698,17 @@ function Profile({ profile, myLooks, savedCount, onBio, cloud, onLogOut, onEndDe
           <form className="bio-form" onSubmit={saveBioForm}>
             <label className="sr-only" htmlFor="bio">Bio</label>
             <input id="bio" value={draft} maxLength={60} onChange={(e) => setDraft(e.target.value)} autoFocus />
-            <button type="submit" className="btn-small">Save</button>
+            <button type="submit" className="btn-small">Enregistrer</button>
           </form>
-        ) : <p className="profile-bio">{profile.bio || "No bio yet"}</p>}
+        ) : <p className="profile-bio">{profile.bio || "Pas encore de bio"}</p>}
         <dl className="stats">
           <div><dt>Looks</dt><dd>{myLooks.length}</dd></div>
-          {profile.followers !== null && <div><dt>Followers</dt><dd>{profile.followers}</dd></div>}
-          {profile.following !== null && <div><dt>Following</dt><dd>{profile.following}</dd></div>}
+          {profile.followers !== null && <div><dt>Abonnés</dt><dd>{profile.followers}</dd></div>}
+          {profile.following !== null && <div><dt>Abonnements</dt><dd>{profile.following}</dd></div>}
         </dl>
-        {!editing && <button type="button" className="btn-edit" onClick={() => { setDraft(profile.bio); setEditing(true); }}>Edit Profile</button>}
+        {!editing && <button type="button" className="btn-edit" onClick={() => { setDraft(profile.bio); setEditing(true); }}>Modifier le profil</button>}
       </section>
-      <div className="tabs" role="tablist" aria-label="Profile content">
+      <div className="tabs" role="tablist" aria-label="Contenu du profil">
         {["Looks", "Collections", "Stories"].map((t) => (
           <button key={t} type="button" role="tab" id={"tab-" + t} aria-controls="profile-panel" aria-selected={tab === t} className={tab === t ? "is-on" : ""} onClick={() => setTab(t)}>{t}</button>
         ))}
@@ -631,16 +716,16 @@ function Profile({ profile, myLooks, savedCount, onBio, cloud, onLogOut, onEndDe
       <div id="profile-panel" role="tabpanel" aria-labelledby={"tab-" + tab}>
         {tab === "Looks" && (myLooks.length
           ? <ul className="grid-3">{myLooks.map((l) => <li key={l.id}><img src={l.image} alt={l.alt} /></li>)}</ul>
-          : <section className="empty"><h2>No look yet</h2><p>Your published looks show here.</p></section>)}
+          : <section className="empty"><h2>Pas encore de look</h2><p>Tes looks publiés s’affichent ici.</p></section>)}
         {tab === "Collections" && (
           <ul className="list">
             {ALBUMS.map((a) => <li key={a.key}><span>{a.name}</span><span>{myLooks.filter((l) => l.occasion === a.key).length} looks</span></li>)}
-            <li><span>Saved</span><span>{savedCount} looks</span></li>
+            <li><span>Enregistrés</span><span>{savedCount} looks</span></li>
           </ul>
         )}
         {tab === "Stories" && (stories.length
-          ? <ul className="grid-3">{stories.map((l) => <li key={l.id}><img src={l.image} alt={l.alt} /><span className="pill pill-light small-pill">{l.kind} · {l.hoursLeft}h</span></li>)}</ul>
-          : <section className="empty"><h2>No story right now</h2><p>Your Mstory and Dstory looks show here until they expire.</p></section>)}
+          ? <ul className="grid-3">{stories.map((l) => <li key={l.id}><img src={l.image} alt={l.alt} /><span className="pill pill-light small-pill">{l.kind} · {l.hoursLeft} h</span></li>)}</ul>
+          : <section className="empty"><h2>Aucune story en ce moment</h2><p>Tes Mstory et Dstory s’affichent ici jusqu’à leur fin.</p></section>)}
       </div>
     </div>
   );
@@ -657,35 +742,35 @@ function AccountPanel({ profile, onLogOut }) {
   async function submit(e) {
     e.preventDefault();
     if (busy) return;
-    if (pw.length < 10) { setError("10 characters minimum."); setMsg(""); return; }
+    if (pw.length < 10) { setError("10 caractères minimum."); setMsg(""); return; }
     setBusy(true); setError("");
-    try { await setPassword(pw); setPw(""); setMsg("Password saved. You can still sign in with an e-mail link."); }
+    try { await setPassword(pw); setPw(""); setMsg("Mot de passe enregistré. Tu peux toujours te connecter avec un lien par e-mail."); }
     catch (err) {
-      setError(err.code === "weak_password" ? "Password too weak: make it longer or mix letters, digits and signs."
-        : err.code === "same_password" ? "That is already your password." : err.code === "network" ? "No connection: nothing was changed." : "The password could not be saved.");
+      setError(err.code === "weak_password" ? "Mot de passe trop faible : allonge-le ou mélange lettres, chiffres et signes."
+        : err.code === "same_password" ? "C’est déjà ton mot de passe." : err.code === "network" ? "Pas de connexion : rien n’a changé." : "Le mot de passe n’a pas pu être enregistré.");
     }
     setBusy(false);
   }
 
   return (
     <section className="account" id="account-panel" aria-labelledby="account-title">
-      <h2 id="account-title">My account</h2>
+      <h2 id="account-title">Mon compte</h2>
       <dl className="facts">
-        <div><dt>E-mail</dt><dd>{profile.email} <span className="muted">· only you</span></dd></div>
-        <div><dt>Age band</dt><dd>{profile.ageBand === "18+" ? "18 and over" : "15 to 17"} <span className="muted">· only you</span></dd></div>
+        <div><dt>E-mail</dt><dd>{profile.email} <span className="muted">· visible par toi seulement</span></dd></div>
+        <div><dt>Tranche d’âge</dt><dd>{profile.ageBand === "18+" ? "18 ans et plus" : "15 à 17 ans"} <span className="muted">· visible par toi seulement</span></dd></div>
       </dl>
-      <p className="muted">Saved on the server (in Europe): your account, your bio and your stories (format, audience, occasion, description). Not saved yet: photos, reactions, likes and saved looks. They stay in this browser and are lost when the page reloads.</p>
+      <p className="muted">Enregistré sur le serveur (en Europe) : ton compte, ta bio et tes stories (format, audience, occasion, description). Pas encore enregistré : photos, réactions, J’aime et looks enregistrés. Ils restent dans ce navigateur et sont perdus au rechargement de la page.</p>
       <form className="pw-form" onSubmit={submit} noValidate>
-        <label htmlFor="pw-new" className="field-name">Password <span className="optional">(optional)</span></label>
+        <label htmlFor="pw-new" className="field-name">Mot de passe <span className="optional">(facultatif)</span></label>
         <div className="pw-row">
           <input id="pw-new" type="password" autoComplete="new-password" value={pw} onChange={(e) => setPw(e.target.value)} aria-invalid={!!error || undefined} aria-describedby={"pw-hint" + (error ? " pw-err" : "")} />
-          <button type="submit" className="btn-small" disabled={busy}>{busy ? "Saving…" : "Save"}</button>
+          <button type="submit" className="btn-small" disabled={busy}>{busy ? "Enregistrement…" : "Enregistrer"}</button>
         </div>
-        <p className="field-note" id="pw-hint">To sign in without waiting for an e-mail. 10 characters minimum.</p>
+        <p className="field-note" id="pw-hint">Pour te connecter sans attendre d’e-mail. 10 caractères minimum.</p>
         {error && <p className="field-error light" id="pw-err">{error}</p>}
         <p className="field-note" aria-live="polite">{msg}</p>
       </form>
-      <button type="button" className="btn-edit" disabled={leaving} onClick={() => { setLeaving(true); onLogOut(); }}>{leaving ? "Signing out…" : "Sign out"}</button>
+      <button type="button" className="btn-edit" disabled={leaving} onClick={() => { setLeaving(true); onLogOut(); }}>{leaving ? "Déconnexion…" : "Se déconnecter"}</button>
     </section>
   );
 }

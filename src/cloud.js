@@ -36,10 +36,10 @@ function readAuthRedirect() {
       user: null,
     });
     sessionStorage.removeItem(DEMO_KEY);
-    return { toast: p.get("type") === "signup" ? "E-mail confirmed: welcome to FitCheck" : "Signed in" };
+    return { toast: p.get("type") === "signup" ? "E-mail confirmé : bienvenue sur FitCheck" : "Connecté" };
   }
   const code = p.get("error_code") || p.get("error");
-  return { login: code === "otp_expired" ? "This link has expired or was already used. Ask for a new one below." : "Signing in with the link did not work. Ask for a new link below." };
+  return { login: code === "otp_expired" ? "Ce lien a expiré ou a déjà servi. Demande-en un nouveau ci-dessous." : "La connexion avec le lien n’a pas marché. Demande un nouveau lien ci-dessous." };
 }
 
 function loadSession() {
@@ -234,7 +234,7 @@ export function toLook(row, meId, now = Date.now()) {
     hoursLeft: Math.max(0, Math.ceil((expires - now) / 3600000)),
     minutesLeft: Math.max(0, Math.ceil((expires - now) / 60000)),
     image: PENDING_PHOTO,
-    alt: "Photo not shared yet" + (alt ? ": " + alt : " · " + occasion),
+    alt: "Photo pas encore partagée" + (alt ? " : " + alt : " · " + occasion),
     story: true,
   };
 }
