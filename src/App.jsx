@@ -658,7 +658,6 @@ function SaveSheet({ look, saved, collections, onSaved, onToggle, onCreate, onCl
         ))}
       </ul>
       <NameForm label="Ou dans une nouvelle collection" initial="" submitLabel="Créer" onSubmit={(n) => onCreate(n).error || ""} />
-      <p className="field-note">Tes collections sont privées : personne d’autre ne les voit.</p>
     </dialog>
   );
 }
