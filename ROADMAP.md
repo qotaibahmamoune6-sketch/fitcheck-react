@@ -231,10 +231,13 @@ Verified results (2026-12-21, local):
 - **Unexpected error (phase 28):** a French screen, "Oups, quelque chose a planté", with a "Recharger la page" button instead of a blank page. Nothing is sent. Not tested by forcing a real error.
 - After these two changes: `react7.cjs` 290 PASS, 0 FAIL.
 
+- **Other people's profiles (phase 26 of the plan):** on Fil, touching the author of a look opens their profile: avatar, @pseudo, the looks you are allowed to see right now (each opens full screen). No counters, no follow button. "Retour" brings you back to the same look. `react7.cjs`: 297 PASS, 0 FAIL.
+- Collection sheet: the privacy note appeared twice; one copy removed.
+
 ## Remaining phases
 
 Follows the plan of the original app (its ROADMAP, phase tracking table). Phases 1-35 exist there; this React version has caught up on 24-25 and has Supabase accounts and stories (33-35).
 
-Still to catch up in React: 23 (reaction counts for the author, after phase 38) and 26 (other people's profiles). Phase 21 is covered by "Revoir les looks" at the end of Fil.
+Still to catch up in React: 23 (reaction counts for the author, after phase 38). Phase 21 is covered by "Revoir les looks" at the end of Fil.
 
 Next: **36, photo storage**. It needs the user's explicit agreement (real photos, possibly of minors), so it is not started.

@@ -56,6 +56,7 @@ export default function App() {
   const [saved, setSaved] = useState([]);
   const [collections, setCollections] = useState([]); // [{ id, name, looks: [lookId] }], private, kept in this browser only
   const [sheet, setSheet] = useState(null);           // look being added to collections
+  const [person, setPerson] = useState(null);         // pseudo whose profile is open (phase 26)
   const [reacted, setReacted] = useState({}); // { lookId: { key, named } }
   const [demoLooks, setDemoLooks] = useState(MY_LOOKS);
   const [demoBio, setDemoBio] = useState(ME.bio);
@@ -69,7 +70,7 @@ export default function App() {
     clearTimeout(timer.current);
     timer.current = setTimeout(() => setNotice(""), 2600);
   }
-  function go(name) { setScreen(name); window.scrollTo(0, 0); }
+  function go(name) { setScreen(name); setPerson(null); window.scrollTo(0, 0); }
 
   /* Signed in: my account, then the stories the server lets me see. */
   async function loadFeed() {
@@ -212,11 +213,12 @@ export default function App() {
     <div className="shell">
       <main className="screen">
         {!cloud && <p className="mode-badge">Démo · données fictives</p>}
-        {screen === "Home" && (status || <HomeFeed looks={others} cloud={cloud} liked={liked} onLike={like} saved={kept} onSave={setSheet} reacted={reacted} onReact={(look, key) => react(look, key, named)} onOpen={setViewer} go={go} notify={notify} />)}
-        {screen === "Discover" && (status || <Discover looks={others} liked={liked} onLike={like} saved={kept} onSave={setSheet} onOpen={setViewer} notify={notify} />)}
-        {screen === "Shoot" && <Publish cloud={cloud} avatar={cloud ? null : ME_PHOTO} pseudo={profile.pseudo} onBack={() => go("Home")} onPublish={publish} />}
-        {screen === "Collections" && <MyLooks myLooks={mine} savedLooks={others.filter((l) => saved.includes(l.id))} allLooks={others} collections={collections} onCreate={createCollection} onRename={renameCollection} avatar={cloud ? null : ME_PHOTO} pseudo={profile.pseudo} notify={notify} />}
-        {screen === "Profile" && (
+        {person && <PersonProfile user={person} looks={others.filter((l) => l.user === person)} onBack={() => { setPerson(null); window.scrollTo(0, 0); }} onOpen={setViewer} />}
+        {!person && screen === "Home" && (status || <HomeFeed looks={others} cloud={cloud} liked={liked} onLike={like} saved={kept} onSave={setSheet} onPerson={(u) => { setPerson(u); window.scrollTo(0, 0); }} reacted={reacted} onReact={(look, key) => react(look, key, named)} onOpen={setViewer} go={go} notify={notify} />)}
+        {!person && screen === "Discover" && (status || <Discover looks={others} liked={liked} onLike={like} saved={kept} onSave={setSheet} onOpen={setViewer} notify={notify} />)}
+        {!person && screen === "Shoot" && <Publish cloud={cloud} avatar={cloud ? null : ME_PHOTO} pseudo={profile.pseudo} onBack={() => go("Home")} onPublish={publish} />}
+        {!person && screen === "Collections" && <MyLooks myLooks={mine} savedLooks={others.filter((l) => saved.includes(l.id))} allLooks={others} collections={collections} onCreate={createCollection} onRename={renameCollection} avatar={cloud ? null : ME_PHOTO} pseudo={profile.pseudo} notify={notify} />}
+        {!person && screen === "Profile" && (
           <Profile profile={profile} myLooks={mine} savedCount={saved.length} onBio={updateBio} cloud={cloud} onLogOut={logOut} onEndDemo={endDemo} />
         )}
       </main>
@@ -366,7 +368,7 @@ function Discover({ looks, liked, onLike, saved, onSave, onOpen, notify }) {
 }
 
 /* ---------- Fil (Home): stories, then one look at a time (Passer / J'aime) ---------- */
-function HomeFeed({ looks, cloud, liked, onLike, saved, onSave, reacted, onReact, onOpen, go, notify }) {
+function HomeFeed({ looks, cloud, liked, onLike, saved, onSave, onPerson, reacted, onReact, onOpen, go, notify }) {
   const [index, setIndex] = useState(0);
   const [dx, setDx] = useState(0);
   const start = useRef(null);
@@ -426,8 +428,10 @@ function HomeFeed({ looks, cloud, liked, onLike, saved, onSave, reacted, onReact
             style={{ transform: `translateX(${dx}px) rotate(${dx / 30}deg)` }}
             onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}>
             <div className="post-head">
-              {look.avatar ? <img className="avatar small" src={look.avatar} alt="" /> : <span className="avatar small" aria-hidden="true">{look.user[0].toUpperCase()}</span>}
-              <div className="post-who"><p className="post-user">@{look.user}{liked.includes(look.id) && <span className="liked-mark"> · aimé</span>}</p><p className="post-sub">{look.audience}</p></div>
+              <button type="button" className="post-person" onClick={() => onPerson(look.user)} aria-label={`Voir le profil de @${look.user}`}>
+                {look.avatar ? <img className="avatar small" src={look.avatar} alt="" /> : <span className="avatar small" aria-hidden="true">{look.user[0].toUpperCase()}</span>}
+                <span className="post-who"><span className="post-user">@{look.user}{liked.includes(look.id) && <span className="liked-mark"> · aimé</span>}</span><span className="post-sub">{look.audience}</span></span>
+              </button>
               <button type="button" className="soft-btn save" aria-label={`Enregistrer le look de @${look.user}`} aria-pressed={saved.includes(look.id)} onClick={() => onSave(look)}>
                 <Bookmark size={21} fill={saved.includes(look.id) ? "currentColor" : "none"} aria-hidden="true" />
               </button>
@@ -659,6 +663,28 @@ function SaveSheet({ look, saved, collections, onSaved, onToggle, onCreate, onCl
       </ul>
       <NameForm label="Ou dans une nouvelle collection" initial="" submitLabel="Créer" onSubmit={(n) => onCreate(n).error || ""} />
     </dialog>
+  );
+}
+
+/* Someone else's profile (phase 26): pseudo and the looks you are allowed to see. No counters, no follow button. */
+function PersonProfile({ user, looks, onBack, onOpen }) {
+  const avatar = looks.find((l) => l.avatar)?.avatar;
+  return (
+    <div className="profile">
+      <header className="top">
+        <button type="button" className="soft-btn back" aria-label="Retour" onClick={onBack}><ArrowLeft size={20} aria-hidden="true" /></button>
+        <span className="spacer" />
+      </header>
+      <section className="profile-id">
+        <span className="profile-photo">{avatar ? <img src={avatar} alt="" /> : <span className="profile-initial" aria-hidden="true">{user[0].toUpperCase()}</span>}</span>
+        <h1>@{user}</h1>
+        <p className="profile-bio">Tu vois ses looks Squad si vous êtes dans la même Squad, et ses looks publics.</p>
+      </section>
+      <h2 className="field-label">Ses looks visibles en ce moment</h2>
+      {looks.length
+        ? <ul className="grid-3">{looks.map((l) => <li key={l.id}><button type="button" className="tile-btn" onClick={() => onOpen(l)} aria-label={`Ouvrir le look de @${user} en plein écran`}><img src={l.image} alt={l.alt} /></button><span className="pill pill-light small-pill">{l.kind}</span></li>)}</ul>
+        : <section className="empty"><h2>Aucun look visible</h2><p>Ses stories ont expiré, ou elles sont réservées à sa Squad.</p></section>}
+    </div>
   );
 }
 
