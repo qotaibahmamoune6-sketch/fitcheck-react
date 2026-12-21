@@ -1,0 +1,211 @@
+# FitCheck — Roadmap
+
+## Project
+Fashion social network built with React and Vite.
+
+This folder (`fitcheck-react/`) is a new React version. The original FitCheck app (vanilla HTML/CSS/JS, phases 1-35, Supabase accounts, live at https://fitcheck-ply0.netlify.app) is in `../fitcheck/` and is unchanged.
+
+## Technology
+- React 19
+- Vite 8
+- JavaScript
+- CSS
+- Lucide React (icons)
+
+## Phase 1 — Repository foundation
+
+Status: ✅ Done (2026-12-21) — built, linted and tested in a browser. Not deployed.
+
+Files:
+- index.html
+- src/main.jsx
+- src/App.jsx
+- src/index.css
+- src/looks.js (fictional outfit illustrations)
+- public/favicon.svg
+- ROADMAP.md
+
+Included:
+- Initial application structure
+- Purple and lavender visual identity
+- Responsive navigation: sidebar on desktop, bottom bar up to 650 px
+- Demo outfit cards
+- Basic like and save interactions
+- One reaction per outfit (🔥 💯 🧊 💀), tap again to remove it
+- Placeholder screens (Home, Shoot, Collections, Profile)
+
+Changes to the supplied starter code, and why:
+- **No public like counts, no "TRENDING / POPULAR / NEW LOOK" labels.** The project rule is no popularity ranking of people. The like button is a toggle without a number. The image label now shows the story format (Mstory / Dstory).
+- **Unsplash photos replaced by illustrated outfits** (`src/looks.js`, reused from the original app). The prototype uses fictional data only, so no photos of real people. No image is loaded from another site any more.
+- **Accessibility fixes** (WCAG AA):
+  - Contrast: muted greys and purple text darkened; banner and card gradients darkened so the white text stays readable.
+  - Targets and text: every button is at least 44 px, and no text is smaller than 11 px.
+  - Labels and states: labels on icon-only buttons (notifications, save, like, reactions), and `aria-pressed` on toggles.
+  - Navigation and messages: `aria-current` on the active tab, and the toast is a polite live region.
+- **Layout fix found during testing.** At 768 px, the sidebar plus two columns made the cards too narrow: the 💀 button was clipped and the story label overlapped the save button. The grid now uses one column between 651 and 900 px.
+
+Verification (real results):
+- `npm install`, `npm install lucide-react`: OK, 0 vulnerabilities.
+- `npm run build`: OK (JS 235.6 kB, gzip 74.4 kB).
+- `npm run lint` (oxlint): 0 warnings.
+- Browser test (Playwright + axe-core), at 7 widths: 320, 390, 700, 768, 901, 1050 and 1280 px.
+
+| Pass | Result | Notes |
+|---|---|---|
+| 1st | 42/43 | The single failure was a test error: it read "12:00" in the story labels as a counter. |
+| 2nd | 43/43 | |
+| 3rd | 71/71 | After the 768 px layout fix, with 3 extra widths. |
+
+What the browser test checks:
+- no console error, and no request to another site (fonts aside);
+- images displayed, no horizontal scroll, buttons ≥ 44 px, text ≥ 11 px;
+- navigation visible, and the page bottom not hidden by the bottom bar;
+- axe 0 violations;
+- like, save and remove, one reaction per outfit, navigation to every screen;
+- keyboard: 29 stops, each with a visible focus.
+
+Known limitations:
+- No authentication or database. Everything is lost on reload.
+- No real publication or story expiration. The Mstory / Dstory labels are static demo text.
+- No persistent collections. Collections only shows a count.
+- No real user accounts or social feed.
+- The like button sits on every card. In the original app, Like / Skip lives in Discover only (decision D19, still to confirm).
+- Not deployed. The live site is still the original app.
+
+## Phase 2 — Design from the presentation board
+
+Status: ✅ Done (2026-12-21) — built, linted and tested in a browser. Not deployed.
+
+Source: the FitCheck design board (brand + 6 screens), approved by the owner with the Followers / Following counts kept.
+
+Files:
+- src/App.jsx (rewritten: 6 screens + Home)
+- src/index.css (rewritten: design tokens from the board)
+- src/data.js (new: fictional looks, stories, profile)
+- src/Logo.jsx (new: F + hanger logo)
+
+Included:
+- Design system: Syne (headings) + Manrope (interface), palette #A66BFF / #C9A8FF / #FAF9FF / #17151F / #E9DFFF, purple text #6B35D9 for contrast.
+- Layout: one phone-width column (max 480 px), centered on large screens, floating bottom bar (Home, Discover, + Publish, Collections, Profile). The desktop sidebar is gone.
+- **Welcome**: logo, wordmark, slogans, Get Started / Sign In. Sign In says honestly that accounts are not connected in this version.
+- **Discover**: stories row, one large look card (occasion, Mstory/Dstory + time left, author, audience), swipe right = Like, left = Skip (90 px threshold), visible Skip / Like buttons, Save and React on the card, an empty state at the end of the pile.
+- **Home**: the Squad's looks, one under the other.
+- **Publish**: pick a look, occasion (School / Beach / Party / Other), Mstory / Dstory, Squad / Public. Squad is the default: nothing becomes public without an explicit choice. Mstory is closed after noon (local time; `?heure=14` simulates it).
+- **Collections**: Saved Looks banner + School / Beach / Party / Saved Looks albums, each one opens.
+- **Profile**: photo, pseudo, bio, Looks / Followers / Following, Outfits and Collections tabs. A published look appears here and in its album.
+- **Reactions**: a bottom sheet (native `<dialog>`: focus kept inside, Escape closes). One reaction per look; choosing it again removes it. Choice between "Show my name" and "React anonymously".
+
+Verification (real results):
+- `npm run build`: OK (JS 250.8 kB, gzip 78.3 kB). `npm run lint`: 0 warnings.
+- Browser test `react2.cjs` (Playwright + axe-core) at 320, 390, 768 and 1280 px, on every screen and the sheet: no horizontal scroll, targets ≥ 44 px, text ≥ 11 px, images displayed, axe 0 violations, nothing hidden under the bottom bar, no request to another site (fonts aside). Plus the full journey: like, skip, mouse swipes both ways (and a short swipe that does nothing), save, one reaction, anonymous send, remove, Escape, end of pile, collections, publishing (Squad default, explicit Public), Mstory closed at 14:00, keyboard.
+
+| Pass | Result | Notes |
+|---|---|---|
+| 1st | stopped | At 320 px the stories row pushed the page sideways; axe asked for the scrollable stories row to be focusable; the React button on the card did not open the sheet (the swipe captured the click). |
+| 2nd | 216/216 | After the three fixes. |
+
+Known limitations:
+- **Followers / Following are fictional fixed numbers.** Kept at the owner's request. They go against the "no popularity ranking" rule and decision D20; to be reviewed before any real launch, since the audience can include minors.
+- **"React anonymously" only hides the name from the author on screen.** In a real service the server would still know who reacted (needed for moderation and abuse reports). That must be said to users.
+- Photos are illustrations; no camera or upload (photo storage, phase 36 of the original app, is not authorized yet).
+- Everything is in memory: lost on reload. No accounts, no expiry, no server.
+- Not deployed. The live site is still the original app.
+
+## Phase 3 — Purple presentation board (chosen design)
+
+Status: ✅ Done (2026-12-21) — built, linted and tested in a browser. Not deployed. Replaces the phase 2 look.
+
+Source: the purple FitCheck board picked by the owner ("the app must be identical to the board"), starting with sign-in and home.
+
+Included:
+- Logo: a hanger whose hook and bars draw an F; italic "FitCheck" wordmark; font Plus Jakarta Sans.
+- Dark screens: Welcome, Sign In, Home, Discover, Reactions. Light screens: Publish, Mes Looks, Profile. Bottom bar with labels: Home, Discover, Shoot, Collections, Profile.
+- **Welcome**: large hero image, logo, "Your Style. Your Community.", Get Started →, Sign In.
+- **Sign In** (new, not on the board): e-mail + "Send me a link", or a password. It says plainly that accounts are not connected in this version and that nothing was sent; "Continue in demo" goes to Home.
+- **Home (Accueil)**: FitCheck title, + (publish), stories row with "Your Story", posts with author, time left, audience, Mstory/Dstory tag, the photo opens full screen, a row of 4 reactions (one per look, tap again removes).
+- **Discover**: search by pseudo, bell, For You / School / Beach / Party filters, card with time left, counter (1/5), author + occasion, + (save), Pass ✕ / Like ♥ / ⚡ (opens the reactions), swipe left/right.
+- **Publish**: big photo with pencil, Occasion, Format (Mstory/Dstory), Audience (Squad by default / Public), Publish ➤.
+- **Mes Looks**: + button, My Collections / Saved, albums School, Beach, Party, Tenues à refaire, with "…" button.
+- **Profile**: photo, pseudo, bio, Looks / Followers / Following, Edit Profile (edits the bio), Looks / Collections / Stories tabs.
+- **Reactions**: the look full screen, vertical 🔥 💯 🧊 💀 bar, "React with your identity?" switch; the last choice is kept.
+
+Differences from the board, and why:
+- **Photos of real people → illustrations.** The prototype uses fictional data only. The layout is ready for real photos once photo storage is authorized.
+- **No verified badge (✓) next to pseudos.** FitCheck does not verify identities; the badge would claim something false and create a status ranking. Awaiting a decision.
+- **No phone status bar** (9:41, battery): the real phone draws it.
+- **Bell, "…" album options, Settings**: buttons are there as on the board, but they only say "not built yet". What they should do is not in the plan; awaiting a decision.
+- **⚡ button**: its meaning is not in the plan; here it opens the reactions.
+- **Followers 12.5K**: fictional number, kept at the owner's request (see phase 2 limitation).
+
+Verification (real results):
+- `npm run build`: OK. `npm run lint`: 0 warnings.
+- Browser test `react3.cjs` at 320, 390, 768 and 1280 px on all 8 screens: no horizontal scroll, targets ≥ 44 px, text ≥ 11 px, images shown, axe 0 violations, nothing under the bottom bar, no console error, no request to another site (fonts aside). Plus the journeys: sign-in (required e-mail, password switch, honest message), home reactions and save, full-screen reactions with and without name, Escape, Discover like/pass/swipes/filter/search, Mes Looks, publishing (Squad default, Public by explicit choice, Mstory closed at 14:00), Edit Profile, keyboard.
+
+| Pass | Result | Notes |
+|---|---|---|
+| 1st | stopped | Test error: "Fire" matched 6 buttons (home + full screen). |
+| 2nd | 243/243 | Selector limited to the full-screen view. |
+
+## Phase 4 — Real accounts (Supabase)
+
+Status: ✅ Done (2026-12-21) — built, linted, tested in a browser against the real server. Not deployed.
+
+Same Supabase project as the original app (`fitcheck`, EU region, decisions D21–D23). Nothing changed on the server.
+
+Files:
+- src/cloud.js (new): session, sign-in link, password, sign-out, profile, stories, publishing. Direct HTTP, no library.
+- src/Auth.jsx (new): Create your account, Sign In, Check your e-mail.
+- src/App.jsx: three modes. Guest (Welcome and account screens only, no member content), Demo (fictional data, "Demo" badge), Signed in (server data only).
+
+Included:
+- **Create your account** (Get Started): e-mail, pseudo (checked on the server), month and year of birth, FitCheck rules to accept. Under 15: refused, nothing sent, nothing kept (D22). Only the age band is stored.
+- **Sign In**: e-mail link by default, "I have a password" (D23). An unknown address gets the same answer as a known one.
+- **Check your e-mail**: resend after 60 s. Back from the link: signed in, address cleaned; expired link: clear message.
+- **Session**: kept on the device, renewed automatically; if the server refuses it, back to Sign In with a message.
+- **Home / Discover** when signed in: the stories the server allows (Squad, Public, expiry decided by the server).
+- **Publish** when signed in: saved on the server (format, audience, occasion, description); Mstory refused near noon and limit of 10 per 24 h, with clear messages.
+- **Profile** when signed in: real pseudo, bio saved on the server, gear → My account (e-mail, age band, optional password, sign out). The "react with your identity" choice is saved on the server.
+- **Explore the demo** link on Welcome (fictional data, nothing sent).
+
+Differences and limits:
+- **Photos are not sent** (photo storage not authorized): signed-in stories show "Photo not shared yet".
+- **Followers / Following are hidden when signed in.** There is no follow feature on the server; showing numbers would be false. The demo still shows the fictional ones.
+- **Occasions**: the server keeps the original list. School = École, Beach = Plage, Party = Soirée, Other = Week-end (Sport is shown as Other).
+- Reactions, likes and saved looks are not stored on the server yet (lost on reload), as in the original app.
+- "Tenues à refaire" album is empty when signed in (no server album yet).
+- **E-mail links**: the Supabase "Site URL / Redirect URLs" must include the address where this app will be served, and the built-in mail service is limited. Real reception of an e-mail was not tested.
+
+Verification (real results):
+- `npm run build`: OK. `npm run lint`: 0 warnings.
+- `react4.cjs` against the real server with the test accounts (test.cyd 18+, test.bao 15-17): 45/45 on the 2nd run. It checks sign-up checks (empty form, under 15 with no request sent, pseudo already taken), wrong password, neutral answer for an unknown address, password sign-in, no fictional data when signed in, publishing Public and Squad, test.bao sees the Public story but not the Squad one, bio saved and read back after reload, My account, sign-out (session erased, stays signed out after reload), refused token, expired link, demo.
+- 1st run: 44/45. The expired-link check failed because the test only changed the `#` of the address (no reload); with a real load it passes.
+- Test data removed afterwards (the 2 test stories of each run, test.cyd bio reset).
+- `react3.cjs` (demo, 4 widths, all screens + sign-up/sign-in screens): 264/264, after 3 fixes (Demo badge outside the main region, test that measured the checkbox without its 48 px label, Publish → Back now goes Home). Also fixed: the birth year field went past the card edge (seen on a screenshot; a check now covers it).
+
+## Phase 5 — Figma board (green)
+
+Source: Figma file `WVFoDwI8NJvF9sDLaHdVjD`, node `2:2` ("FitCheck — Mobile concept board"), sent by the user on 2026-12-21 to be copied. It replaces the purple board: palette #F7F8F2 / #192B23 / mint #C6EFDA / deep green #335D46, Inter, French labels.
+
+Copied from the board: Publier, Fil (Home), Mes Looks, the bottom navigation (Fil, Découvrir, Publier, Looks, Profil), the hanger-and-check logo on a mint tile, and the 7 photos (compressed to JPEG in `src/assets/figma`, 688 KB).
+
+Not on the board, moved onto the green palette without other changes: Welcome, sign-in and sign-up, Découvrir, Profil, full-screen reactions. Their texts are still in English, apart from the reaction screen.
+
+Differences from the board, and why:
+- No phone status bar or frame: they belong to the device.
+- Targets are 44 px (the bell button is 42×39 on the board) and text is at least 11 px (the board uses 10–10.5 px in the nav and the time pill).
+- Publier keeps an optional description field. It is the photo's alt text, read by screen readers. The occasion must be chosen before publishing.
+- Mes Looks shows School, Beach and Tenues à refaire as on the board. Party and Enregistrés (saved looks) follow below, because otherwise those looks would have no place.
+- "+ Nouvelle collection" and the bell only say "pas encore disponible". Creating collections is a new function and needs a decision.
+- The demo badge sits above the title, in the space the board gives the status bar.
+- Mstory is greyed out in the afternoon. The text "Visible pendant 24 h" for Dstory matches the server (24 h).
+
+Photos: they show realistic people. Where they come from (AI-generated or real people, and the rights to use them) is **not known**. They appear only in demo mode. Before any public deployment, confirm that they are generated or licensed with consent. Signed-in mode still shows "Photo pas encore partagée", because photo storage is not authorized.
+
+Verified results (2026-12-21, local build):
+- `react5.cjs` (demo, 320 / 390 / 768 / 1280 px): 272 PASS, 0 FAIL. Covers axe, 44 px targets, 11 px text, no horizontal scroll, nothing hidden under the nav, Fil (stories, one look at a time, Passer / J'aime / swipe, one reaction per look, save), Publier (occasion required, Squad by default, Mstory closed at 14 h) and Mes Looks.
+- Live accounts test (`react6.cjs`, Supabase): 45 PASS, 0 FAIL. Test data deleted afterwards (2 stories, bio reset).
+- Not verified: the deployed site (not deployed), real e-mail reception.
+
+## Remaining phases
+
+Phases 6–50: Planned, not started. Decide first whether this React version replaces the original app. Phases 2-35 already exist there, including Supabase accounts and stories.

@@ -1,0 +1,12 @@
+# FitCheck — React version (Vite). The build goes to dist/.
+[build]
+  command = "npm run build"
+  publish = "dist"
+
+[[headers]]
+  for = "/*"
+  [headers.values]
+    # Test version: stay out of search engines (decision D3).
+    X-Robots-Tag = "noindex, nofollow"
+    X-Content-Type-Options = "nosniff"
+    Referrer-Policy = "no-referrer"
