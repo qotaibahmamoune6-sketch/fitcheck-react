@@ -10,7 +10,7 @@ import { SignIn, SignUp, CheckEmail } from "./Auth";
 import {
   initialMode, startNotice, setOnSessionExpired, enterDemo, leaveDemo, signOut, fetchMe, fetchStories, publishStory,
   saveBio, saveShowName, setPassword, toLook, TO_SERVER_OCCASION, PENDING_PHOTO,
-  fetchActivity, saveSwipe, saveReaction, fetchReceivedReactions, setSavedLook, addCollection, renameCollectionOnServer, setInCollection,
+  addToSquad, removeFromSquad, fetchActivity, saveSwipe, saveReaction, fetchReceivedReactions, setSavedLook, addCollection, renameCollectionOnServer, setInCollection,
 } from "./cloud";
 import "./index.css";
 
@@ -58,6 +58,7 @@ export default function App() {
   const [collections, setCollections] = useState([]); // [{ id, name, looks: [lookId] }], private (demo: this tab only; signed in: on the server)
   const [seen, setSeen] = useState([]);               // signed in: looks already liked or passed before this visit, left out of Fil (phase 37)
   const [received, setReceived] = useState(null);     // my story whose reactions are open
+  const [squad, setSquad] = useState([]);             // signed in: [{ id, pseudo }] who see my Squad stories
   const [sheet, setSheet] = useState(null);           // look being added to collections
   const [person, setPerson] = useState(null);         // pseudo whose profile is open (phase 26)
   const [reacted, setReacted] = useState({}); // { lookId: { key, named } }
@@ -98,6 +99,7 @@ export default function App() {
     setReacted(act.reacted);
     setSaved(act.saved);
     setCollections(act.collections);
+    setSquad(act.squad);
   }
   /* Signed in: the screen changes at once; if the server refuses, it is put back and said. */
   function persist(send, undo, failed = "Pas enregistré : vérifie ta connexion et réessaie.") {
@@ -129,7 +131,7 @@ export default function App() {
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   function startDemo() { enterDemo(); setMode("demo"); go("Home"); notify("Démo : données fictives, rien n’est envoyé"); }
-  function forget() { setSaved([]); setLiked([]); setReacted({}); setCollections([]); setSeen([]); setReceived(null); }
+  function forget() { setSaved([]); setLiked([]); setReacted({}); setCollections([]); setSeen([]); setReceived(null); setSquad([]); }
   function endDemo() { leaveDemo(); setMode("guest"); setDemoLooks(MY_LOOKS); forget(); go("Welcome"); }
   async function logOut() { await signOut(); setMode("guest"); setMe(null); setCloudLooks([]); forget(); go("Welcome"); notify("Tu es déconnecté·e sur cet appareil"); }
 
@@ -153,6 +155,14 @@ export default function App() {
     const taken = [...ALBUMS.map((a) => a.name), "Enregistrés", ...collections.filter((c) => c.id !== exceptId).map((c) => c.name)];
     if (taken.some((t) => t.toLowerCase() === n.toLowerCase())) return "Tu as déjà une collection avec ce nom.";
     return "";
+  }
+  /* Squad (phase 40): added from someone's profile, removed from there or from Mon compte. */
+  function toggleSquad(member) {
+    const has = squad.some((m) => m.id === member.id);
+    const flip = (remove) => setSquad((old) => (remove ? old.filter((m) => m.id !== member.id) : [...old, member]));
+    flip(has);
+    notify(has ? `@${member.pseudo} ne voit plus tes stories Squad` : `@${member.pseudo} est dans ta Squad`);
+    persist(() => (has ? removeFromSquad(member.id) : addToSquad(member.id)), () => flip(!has), "Ta Squad n’a pas pu être modifiée. Réessaie.");
   }
   function serverNameError(err) {
     return err.code === "23505" ? "Tu as déjà une collection avec ce nom."
@@ -266,13 +276,13 @@ export default function App() {
     <div className="shell">
       <main className="screen">
         {!cloud && <p className="mode-badge">Démo · données fictives</p>}
-        {person && <PersonProfile user={person} looks={others.filter((l) => l.user === person)} onBack={() => { setPerson(null); window.scrollTo(0, 0); }} onOpen={setViewer} />}
+        {person && <PersonProfile user={person} looks={others.filter((l) => l.user === person)} cloud={cloud} squad={squad} onSquad={toggleSquad} onBack={() => { setPerson(null); window.scrollTo(0, 0); }} onOpen={setViewer} />}
         {!person && screen === "Home" && (status || <HomeFeed looks={fresh} hidden={others.length - fresh.length} onReview={() => setSeen([])} cloud={cloud} liked={liked} onLike={like} onPass={pass} saved={kept} onSave={setSheet} onPerson={(u) => { setPerson(u); window.scrollTo(0, 0); }} reacted={reacted} onReact={(look, key) => react(look, key, named)} onOpen={setViewer} go={go} notify={notify} />)}
         {!person && screen === "Discover" && (status || <Discover looks={others} liked={liked} onLike={like} onPass={pass} saved={kept} onSave={setSheet} onOpen={setViewer} notify={notify} />)}
         {!person && screen === "Shoot" && <Publish cloud={cloud} avatar={cloud ? null : ME_PHOTO} pseudo={profile.pseudo} onBack={() => go("Home")} onPublish={publish} />}
         {!person && screen === "Collections" && <MyLooks myLooks={mine} savedLooks={others.filter((l) => saved.includes(l.id))} allLooks={others} collections={collections} onCreate={createCollection} onRename={renameCollection} avatar={cloud ? null : ME_PHOTO} pseudo={profile.pseudo} notify={notify} />}
         {!person && screen === "Profile" && (
-          <Profile profile={profile} myLooks={mine} savedCount={saved.length} onBio={updateBio} cloud={cloud} onLogOut={logOut} onEndDemo={endDemo} onReceived={setReceived} />
+          <Profile profile={profile} myLooks={mine} savedCount={saved.length} onBio={updateBio} cloud={cloud} onLogOut={logOut} onEndDemo={endDemo} onReceived={setReceived} squad={squad} onSquad={toggleSquad} />
         )}
       </main>
 
@@ -726,8 +736,10 @@ function SaveSheet({ look, saved, collections, onSaved, onToggle, onCreate, onCl
 }
 
 /* Someone else's profile (phase 26): pseudo and the looks you are allowed to see. No counters, no follow button. */
-function PersonProfile({ user, looks, onBack, onOpen }) {
+function PersonProfile({ user, looks, onBack, onOpen, cloud, squad, onSquad }) {
   const avatar = looks.find((l) => l.avatar)?.avatar;
+  const authorId = looks.find((l) => l.authorId)?.authorId;
+  const inSquad = cloud && authorId && squad.some((m) => m.id === authorId);
   return (
     <div className="profile">
       <header className="top">
@@ -737,7 +749,9 @@ function PersonProfile({ user, looks, onBack, onOpen }) {
       <section className="profile-id">
         <span className="profile-photo">{avatar ? <img src={avatar} alt="" /> : <span className="profile-initial" aria-hidden="true">{user[0].toUpperCase()}</span>}</span>
         <h1>@{user}</h1>
-        <p className="profile-bio">Tu vois ses looks Squad si vous êtes dans la même Squad, et ses looks publics.</p>
+        <p className="profile-bio">Tu vois ses looks publics, et ses looks Squad si cette personne t’a mis·e dans sa Squad.</p>
+        {cloud && authorId && <button type="button" className="btn-edit" aria-pressed={inSquad} onClick={() => onSquad({ id: authorId, pseudo: user })}>{inSquad ? "Retirer de ma Squad" : "Ajouter à ma Squad"}</button>}
+        {cloud && authorId && <p className="field-note">{inSquad ? `@${user} voit tes stories Squad.` : `Si tu l’ajoutes, @${user} verra tes stories Squad. Cette personne n’est pas prévenue.`}</p>}
       </section>
       <h2 className="field-label">Ses looks visibles en ce moment</h2>
       {looks.length
@@ -748,7 +762,7 @@ function PersonProfile({ user, looks, onBack, onOpen }) {
 }
 
 /* ---------- Profile ---------- */
-function Profile({ profile, myLooks, savedCount, onBio, cloud, onLogOut, onEndDemo, onReceived }) {
+function Profile({ profile, myLooks, savedCount, onBio, cloud, onLogOut, onEndDemo, onReceived, squad, onSquad }) {
   const [tab, setTab] = useState("Looks");
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(profile.bio);
@@ -768,7 +782,7 @@ function Profile({ profile, myLooks, savedCount, onBio, cloud, onLogOut, onEndDe
         <span className="spacer" />
         <button type="button" className="ghost-icon" aria-label="Réglages" aria-expanded={settings} aria-controls="account-panel" onClick={() => setSettings(!settings)}><Settings size={22} aria-hidden="true" /></button>
       </header>
-      {settings && (cloud ? <AccountPanel profile={profile} onLogOut={onLogOut} /> : (
+      {settings && (cloud ? <AccountPanel profile={profile} onLogOut={onLogOut} squad={squad} onSquad={onSquad} /> : (
         <section className="account" id="account-panel" aria-labelledby="account-title">
           <h2 id="account-title">Mode démo</h2>
           <p className="muted">Tout est fictif ici, et rien n’est enregistré.</p>
@@ -818,7 +832,7 @@ function Profile({ profile, myLooks, savedCount, onBio, cloud, onLogOut, onEndDe
 }
 
 /* Signed in: account facts, optional password (D23), sign out. */
-function AccountPanel({ profile, onLogOut }) {
+function AccountPanel({ profile, onLogOut, squad, onSquad }) {
   const [pw, setPw] = useState("");
   const [error, setError] = useState("");
   const [msg, setMsg] = useState("");
@@ -845,7 +859,12 @@ function AccountPanel({ profile, onLogOut }) {
         <div><dt>E-mail</dt><dd>{profile.email} <span className="muted">· visible par toi seulement</span></dd></div>
         <div><dt>Tranche d’âge</dt><dd>{profile.ageBand === "18+" ? "18 ans et plus" : "15 à 17 ans"} <span className="muted">· visible par toi seulement</span></dd></div>
       </dl>
-      <p className="muted">Enregistré sur le serveur (en Europe) : ton compte, ta bio et tes stories (format, audience, occasion, description). Pas encore enregistré : photos, réactions, J’aime et looks enregistrés. Ils restent dans ce navigateur et sont perdus au rechargement de la page.</p>
+      <p className="muted">Enregistré sur le serveur (en Europe) : ton compte, ta bio, tes stories (format, audience, occasion, description), tes J’aime et Passer, tes réactions, tes looks enregistrés, tes collections et ta Squad. Pas envoyé : les photos.</p>
+      <h3 className="field-name" id="squad-title">Ma Squad</h3>
+      <p className="field-note">Les personnes de ta Squad voient tes stories « Squad ». Elles ne sont pas prévenues quand tu les ajoutes ou les retires. Pour protéger les mineurs, les stories Squad ne sont partagées qu’entre personnes de la même tranche d’âge (15-17 ans ou 18 ans et plus). Pour ajouter quelqu’un, ouvre son profil depuis un de ses looks.</p>
+      {squad.length
+        ? <ul className="list squad-list" aria-labelledby="squad-title">{squad.map((m) => <li key={m.id}><span>@{m.pseudo}</span><button type="button" className="btn-small" aria-label={`Retirer @${m.pseudo} de ta Squad`} onClick={() => onSquad(m)}>Retirer</button></li>)}</ul>
+        : <p className="field-note">Ta Squad est vide : tes stories Squad ne sont visibles que par toi.</p>}
       <form className="pw-form" onSubmit={submit} noValidate>
         <label htmlFor="pw-new" className="field-name">Mot de passe <span className="optional">(facultatif)</span></label>
         <div className="pw-row">

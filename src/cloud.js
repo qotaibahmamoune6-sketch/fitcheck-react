@@ -216,17 +216,19 @@ export function saveShowName(id, showName) {
 
 /** Likes/passes, my reactions, "Enregistrés" and my collections. Expired stories are not returned (server rules). */
 export async function fetchActivity() {
-  const [swipes, reactions, saved, collections] = await Promise.all([
+  const [swipes, reactions, saved, collections, squad] = await Promise.all([
     cloudFetch("/rest/v1/swipes?select=story_id,choice"),
     cloudFetch("/rest/v1/reactions?select=story_id,kind,show_name"),
     cloudFetch("/rest/v1/saved_looks?select=story_id&order=added_at.desc"),
     cloudFetch("/rest/v1/collections?select=id,name,collection_items(story_id)&order=created_at"),
+    cloudFetch("/rest/v1/squad_members?select=member_id,member:profiles!squad_members_member_id_fkey(pseudo)&order=added_at"),
   ]);
   return {
     decided: Object.fromEntries(swipes.map((r) => [r.story_id, r.choice])),
     reacted: Object.fromEntries(reactions.map((r) => [r.story_id, { key: r.kind, named: r.show_name }])),
     saved: saved.map((r) => r.story_id),
     collections: collections.map((c) => ({ id: c.id, name: c.name, looks: (c.collection_items || []).map((i) => i.story_id) })),
+    squad: squad.map((m) => ({ id: m.member_id, pseudo: m.member ? m.member.pseudo : "?" })),
   };
 }
 
@@ -269,6 +271,14 @@ export function setInCollection(collectionId, storyId, on) {
     : cloudFetch("/rest/v1/collection_items?collection_id=eq." + collectionId + "&story_id=eq." + storyId, { method: "DELETE" });
 }
 
+/** My Squad: the people who see my Squad stories (phase 40). Only I can read or change this list. */
+export function addToSquad(memberId) {
+  return cloudFetch("/rest/v1/squad_members", { method: "POST", body: { member_id: memberId }, prefer: "return=minimal" });
+}
+export function removeFromSquad(memberId) {
+  return cloudFetch("/rest/v1/squad_members?member_id=eq." + memberId, { method: "DELETE" });
+}
+
 /* Shown while photos are not sent to the server (photo storage is not authorized yet): never a fake outfit. */
 export const PENDING_PHOTO = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(
   '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 400"><defs><radialGradient id="g" cx="50%" cy="35%" r="75%"><stop offset="0" stop-color="#335d46"/><stop offset="1" stop-color="#192b23"/></radialGradient></defs>' +
@@ -283,7 +293,7 @@ export function toLook(row, meId, now = Date.now()) {
   const occasion = FROM_SERVER_OCCASION[row.occasion] || "Other";
   const alt = (row.alt_text || "").trim();
   return {
-    id: row.id, cloud: true, mine: row.author_id === meId,
+    id: row.id, cloud: true, mine: row.author_id === meId, authorId: row.author_id,
     user: row.author ? row.author.pseudo : "unknown",
     title: alt || occasion,
     occasion,

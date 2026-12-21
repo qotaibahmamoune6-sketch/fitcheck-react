@@ -259,10 +259,28 @@ Tests (live, test accounts, fictional data, cleaned up afterwards):
 - `react8.cjs` (accounts, publishing): 45 PASS, 0 FAIL. `react7.cjs` (demo, 4 widths, axe): 297 PASS, 0 FAIL.
 - Not checked with axe: the new "Réactions sur ta …" sheet (same components as the collections sheet).
 
+## Phase 40 — Access rules review (2026-12-21)
+
+Every table was checked against the rules; the summary is in `docs/ACCESS.md` (in French).
+
+Fixed on the server:
+- **No member directory.** Any signed-in account could list every pseudo and bio. A profile is now readable only by its owner, by people who can see one of that person's stories, and by the owner of a Squad that person is in.
+- **The author's time zone is hidden** (it was readable by anyone seeing the story: a rough location). The stories API now returns only the columns the app shows.
+- **Squad stories are shared only within the same age band (proposal D24).** Adding someone from the other band is accepted, so nobody can probe someone's age, but their Squad stories stay unshared. The app explains this to everyone.
+- Squad: 50 members at most; index for the "am I in their Squad?" check.
+
+Added in the app: **managing the Squad** (it was impossible before, so Squad stories were visible to their author only). "Ajouter à ma Squad" / "Retirer de ma Squad" on someone's profile (opened from one of their looks); the list with "Retirer" in Profil → Réglages → Mon compte. Still no search by name (original choice). The account panel text now says what is stored on the server.
+
+Decision taken without the user (carte blanche, 2026-12-21), to confirm: **D24, Squad stories not shared between 15-17 and 18+.**
+
+Tests: `react10.cjs` (access matrix + Squad screens + axe): 41 PASS, 0 FAIL. Regression: `react7` 297, `react8` 45, `react9` 37, all PASS. Test data deleted afterwards.
+
+Limits: see `docs/ACCESS.md` → "Limites" (no blocking yet, public stories visible across ages, declared age, `pseudo_available`, team access, leaked-password protection off).
+
 ## Remaining phases
 
-Follows the plan of the original app (its ROADMAP, phase tracking table). Done in React: 21-25, 26-28, 33-35, 37-39.
+Follows the plan of the original app (its ROADMAP, phase tracking table). Done in React: 21-28, 33-35, 37-40.
 
 Set aside: **36, photo storage** (user's decision).
 
-Next: **40, access rules review** (checking every table against the rules in one place), then 41 report, 42 block, 43 moderation.
+Next: **41, reporting**, then 42 blocking, 43 moderation tools.
