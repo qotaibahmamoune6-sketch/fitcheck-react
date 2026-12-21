@@ -227,10 +227,14 @@ Verified results (2026-12-21, local):
 - `react7.cjs` (demo, 4 widths, axe included, plus the collection sheet and an open collection): 289 PASS, 0 FAIL.
 - Live accounts test in French (`react8.cjs`): 45 PASS, 0 FAIL. Test data deleted (4 stories over 2 runs, bio reset).
 
+- **Reactions: name hidden by default (phase 23 of the plan).** The switch "Réagir avec ton identité ?" now starts turned off, as on the server (`show_name_with_reactions` defaults to false). Before this, the demo started with it turned on. The last choice is still kept. Reaction counts for the author: not done, because reactions are not saved yet (phase 38).
+- **Unexpected error (phase 28):** a French screen, "Oups, quelque chose a planté", with a "Recharger la page" button instead of a blank page. Nothing is sent. Not tested by forcing a real error.
+- After these two changes: `react7.cjs` 290 PASS, 0 FAIL.
+
 ## Remaining phases
 
 Follows the plan of the original app (its ROADMAP, phase tracking table). Phases 1-35 exist there; this React version has caught up on 24-25 and has Supabase accounts and stories (33-35).
 
-Still to catch up in React: 21 (looks already seen), 23 (reaction counts visible to the author only, name hidden by default), 26 (other people's profiles), 28 (page not found, unexpected error).
+Still to catch up in React: 23 (reaction counts for the author, after phase 38) and 26 (other people's profiles). Phase 21 is covered by "Revoir les looks" at the end of Fil.
 
 Next: **36, photo storage**. It needs the user's explicit agreement (real photos, possibly of minors), so it is not started.
