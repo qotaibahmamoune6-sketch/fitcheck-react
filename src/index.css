@@ -443,3 +443,13 @@ fieldset.field legend { padding: 0; margin-bottom: 8px; }
 .post-person { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 0; border: 0; background: none; text-align: left; color: inherit; border-radius: 12px; }
 .post-person .post-who { display: flex; flex-direction: column; }
 .tile-btn { display: block; width: 100%; height: 100%; padding: 0; border: 0; background: none; }
+/* Phase 41: reporting */
+.viewer-report { left: auto; right: 16px; }
+.report-sheet { max-height: 92vh; overflow-y: auto; }
+.report-sheet form { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
+.report-reasons { border: 0; padding: 0; margin: 0; display: flex; flex-direction: column; }
+.report-reasons legend { margin-bottom: 2px; }
+.report-reasons .check { min-height: 44px; font-weight: 600; }
+.report-details { width: 100%; border: 1px solid #dce5db; border-radius: 12px; padding: 10px 12px; font: inherit; font-size: 16px; background: #fff; color: var(--ink); resize: vertical; }
+.report-details:focus { outline: none; border-color: var(--purple); box-shadow: 0 0 0 3px rgba(51, 93, 70, .25); }
+.report-help { background: var(--mint); color: var(--mint-ink); border-radius: 14px; padding: 12px 14px; font-size: 14px; line-height: 1.45; }

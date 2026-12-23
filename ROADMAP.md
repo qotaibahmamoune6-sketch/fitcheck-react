@@ -277,10 +277,40 @@ Tests: `react10.cjs` (access matrix + Squad screens + axe): 41 PASS, 0 FAIL. Reg
 
 Limits: see `docs/ACCESS.md` → "Limites" (no blocking yet, public stories visible across ages, declared age, `pseudo_available`, team access, leaked-password protection off).
 
+## Phase 41 — Reporting (2026-12-21/22)
+
+- **Where:** a flag button on each look in Fil and in the full-screen view (reachable from Discover), and "Signaler ce profil" on someone's profile.
+- **Sheet:** a required reason (sexual content, harassment, hate, violence, someone in danger, spam, fake account, other), optional details (300 characters, with a warning not to write personal information), and "@x ne saura pas qui a signalé".
+- **Help numbers** (France): 112 for immediate danger, always shown. If "someone is in danger" is chosen, also 3114 (suicide prevention, 24/7, free), 3018 (online harassment) and 119 (child or teen in danger).
+- **Honest message:** while this is a prototype, no moderation team is in place. The report is recorded, with **no guaranteed handling time**. In the demo: "rien n'est envoyé".
+- A reported look is no longer shown to the person who reported it, even after a reload.
+
+Server (`supabase/migrations/20261221220000_reports.sql`):
+- table `reports`: reporter, story (optional), reported person, reason, details, status `open` / `handled` / `dismissed`, plus fields for the moderator's decision (phase 43).
+- You can only report what you can see (a visible story by that same person, or a profile you can read), never yourself.
+- One open report per person and per target; 20 reports per 24 h. The status and decision fields are set by the server only.
+- The reporter can read back only the id, target, reason, status and date of their own reports. The reported person sees nothing. Nobody can delete a report through the API.
+- The reported person is linked to the account (`auth.users`), not to `profiles`, so the stories list keeps a single stories ↔ profiles link (the trap from phase 37).
+
+Not done, and why:
+- **Nobody handles the reports yet**: that is phase 43 (moderation tools), and it needs **D4, who moderates during the pilot**. Until then they are only visible in the Supabase dashboard, by the team.
+- No notification to the team when a report arrives.
+- If the reported account is deleted, its reports go with it (to review in phase 44).
+
+Tests: `react11.cjs`: 38 PASS, 0 FAIL. Covered:
+- demo at 320 and 390 px, with no overflow, targets of at least 44 px and axe;
+- the reason is required, the help numbers show, Escape closes the sheet;
+- a report from the profile and one from the full-screen view;
+- a real report recorded with its details trimmed (checked in the database), and the look hidden after a reload;
+- the server refuses: a duplicate, reporting yourself, a Squad story you cannot see, a mismatched story and person, a status set by the client, an unknown reason, details that are too long, a visitor;
+- the reported person reads nothing, and the reporter does not read back the details.
+
+Regression, all PASS: `react7` 297, `react8` 45, `react9` 37, `react10` 41. `react10` first failed twice only because test.ana had reached the limit of 10 stories per 24 h, because of old test stories ("e2e …" from the original app's tests). They were deleted, and it passed again.
+
 ## Remaining phases
 
-Follows the plan of the original app (its ROADMAP, phase tracking table). Done in React: 21-28, 33-35, 37-40.
+Follows the plan of the original app (its ROADMAP, phase tracking table). Done in React: 21-28, 33-35, 37-41.
 
 Set aside: **36, photo storage** (user's decision).
 
-Next: **41, reporting**, then 42 blocking, 43 moderation tools.
+Next: **42, blocking**, then 43 moderation tools (needs D4).
