@@ -307,10 +307,37 @@ Tests: `react11.cjs`: 38 PASS, 0 FAIL. Covered:
 
 Regression, all PASS: `react7` 297, `react8` 45, `react9` 37, `react10` 41. `react10` first failed twice only because test.ana had reached the limit of 10 stories per 24 h, because of old test stories ("e2e …" from the original app's tests). They were deleted, and it passed again.
 
+## Phase 42 — Blocking (2026-12-23)
+
+- **Where:** "Bloquer @x" on someone's profile (opened from one of their looks), and a "Bloquer aussi @x" box in the report sheet.
+- **Before blocking**, a sheet explains what happens: @x no longer sees your looks or reacts to them, you no longer see theirs, you leave each other's Squad, your reactions to each other are removed, and they are not told but may notice. It also gives 112 / 3018 and the advice to talk to a trusted adult.
+- **Undo:** "Comptes bloqués" with "Débloquer" in Profil → Réglages (signed in and demo). Unblocking does not put anyone back in a Squad.
+
+Server (`supabase/migrations/20261223090000_blocks.sql`, then a fix in `…091000_blocks_no_recursion.sql`):
+- `blocks` table, readable only by the blocker; 200 blocks at most; you cannot block yourself or block on someone else's behalf.
+- The stories rule gets its third condition (docs/DATA.md §4): **no block in either direction**. Everything that depends on seeing a story (reacting, liking, saving, filing, reporting a story) is therefore refused too.
+- On block: removed from each other's Squad, and reactions between them deleted. A blocked person who tries to add the blocker to their Squad gets no error, but the add does nothing.
+- The blocker can still read the blocked profile (to unblock or report it). The blocked person can no longer read the blocker's profile.
+- The first version made Postgres refuse every block with "infinite recursion" (the profiles rule read `blocks`, whose rule reads `profiles`). Found by the test, fixed with a server function, before anything was published.
+
+Limits:
+- The blocked person can notice the block (looks gone), and can create another account: blocking is no protection against someone determined. Reporting and moderation (phase 43) remain necessary.
+- Swipes (likes/passes) between the two are kept but no longer used. Stories they saved before the block disappear from their collections while the block lasts.
+
+Tests: `react12.cjs`: 33 PASS, 0 FAIL. Covered:
+- in the demo: the sheet and axe, the looks gone, the list, unblocking, and report plus block in one go;
+- with real accounts: stories hidden both ways (Squad included), each other removed from the Squad, reactions removed;
+- what the server refuses or hides: the blocked person cannot read the block, nor the blocker's profile, nor re-add them to a Squad, nor react; no saving a blocked person's look; no blocking yourself or on someone else's behalf;
+- what stays possible: reporting the blocked profile;
+- after a reload, Fil has nothing of the blocked person; the "Comptes bloqués" list passes axe; unblocking makes the looks visible again but does not bring the Squad back;
+- offline: the failure is shown and the sheet stays open.
+
+Regression, all PASS: `react7` 297, `react8` 45, `react9` 37, `react10` 41, `react11` 38. Test data deleted afterwards.
+
 ## Remaining phases
 
-Follows the plan of the original app (its ROADMAP, phase tracking table). Done in React: 21-28, 33-35, 37-41.
+Follows the plan of the original app (its ROADMAP, phase tracking table). Done in React: 21-28, 33-35, 37-42.
 
 Set aside: **36, photo storage** (user's decision).
 
-Next: **42, blocking**, then 43 moderation tools (needs D4).
+Next: **43, moderation tools**. It needs **D4, who moderates during the pilot**: the tools can be built, but someone has to be given the moderator role.

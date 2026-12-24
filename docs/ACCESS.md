@@ -8,7 +8,8 @@ Rôles : **visiteur** (sans compte), **membre** (connecté·e), **auteur** (memb
 
 Une story est renvoyée à un membre seulement si **toutes** ces conditions sont vraies :
 1. elle n'est pas expirée, pas supprimée, pas masquée par la modération ;
-2. elle est Public, **ou** le membre en est l'auteur, **ou** l'auteur l'a mis·e dans sa Squad **et ils ont la même tranche d'âge** (15-17 ou 18+, proposition D24).
+2. elle est Public, **ou** le membre en est l'auteur, **ou** l'auteur l'a mis·e dans sa Squad **et ils ont la même tranche d'âge** (15-17 ou 18+, proposition D24) ;
+3. aucun des deux n'a bloqué l'autre (phase 42).
 
 Tout ce qui touche une story (J'aime, réaction, enregistrement, rangement dans une collection, lecture d'un profil) repasse par cette règle.
 
@@ -24,6 +25,8 @@ Tout ce qui touche une story (J'aime, réaction, enregistrement, rangement dans 
 | Story | rien | selon la règle de base ; colonnes : format, audience, occasion, description, dates, auteur | Le **fuseau horaire** de l'auteur (indice de lieu), le chemin de photo et les champs de modération ne sont pas lisibles. Publication **seulement** par `publish_story` (contrôles, limite de 10 par 24 h, fin fixée par le serveur). Pas de modification ni suppression pour l'instant (phase 44) |
 | J'aime / Passer | rien | les siens ; un par story visible, pas sur ses propres stories | L'auteur ne voit **jamais** qui a passé ou aimé |
 | Réaction | rien | les siennes ; une par story visible, pas sur ses propres stories ; 60 envois/heure | L'auteur voit le type de chaque réaction par `reactions_on_my_story`, et le pseudo **seulement** si la personne l'a choisi |
+| Blocages | rien | les siens : lire, bloquer (200 max.), débloquer | La personne bloquée ne lit pas qu'elle l'est. Le bloqueur lit encore le profil bloqué (pour débloquer ou signaler) |
+| Signalements | rien | les siens : envoyer, relire la cible, la raison et le statut | La personne signalée ne voit rien. Les précisions ne sont relisibles par personne via l'API |
 | Enregistrés, collections | rien | les siens seulement ; seulement des stories visibles ; 50 collections | Une story expirée disparaît des collections aussitôt |
 
 ## Ce qui a changé à la phase 40
@@ -40,7 +43,8 @@ Tout ce qui touche une story (J'aime, réaction, enregistrement, rangement dans 
 
 ## Limites (ce que ces règles ne règlent pas)
 
-- **Le blocage n'existe pas encore** (phase 42) : la règle de base n'a pas sa 3e condition « aucun blocage dans un sens ou dans l'autre ».
+- **Le blocage** (phase 42) se remarque, et la personne bloquée peut créer un autre compte : il ne protège pas d'une personne déterminée.
+- **Personne ne traite encore les signalements** (phase 43, décision D4).
 - **Les stories publiques sont visibles par tous les membres**, de tous âges : une personne de 18+ voit les stories publiques des 15-17 ans et peut y réagir. Seule la modération (phases 41-43) peut traiter un comportement déplacé.
 - **La tranche d'âge est déclarée**, pas vérifiée : la séparation des Squad ne vaut que ce que vaut la déclaration.
 - **`pseudo_available`** répond, sans compte, si un pseudo existe : nécessaire pour l'inscription, mais cela permet de tester des pseudos un par un.

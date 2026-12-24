@@ -216,13 +216,14 @@ export function saveShowName(id, showName) {
 
 /** Likes/passes, my reactions, "Enregistrés" and my collections. Expired stories are not returned (server rules). */
 export async function fetchActivity() {
-  const [swipes, reactions, saved, collections, squad, reports] = await Promise.all([
+  const [swipes, reactions, saved, collections, squad, reports, blocks] = await Promise.all([
     cloudFetch("/rest/v1/swipes?select=story_id,choice"),
     cloudFetch("/rest/v1/reactions?select=story_id,kind,show_name"),
     cloudFetch("/rest/v1/saved_looks?select=story_id&order=added_at.desc"),
     cloudFetch("/rest/v1/collections?select=id,name,collection_items(story_id)&order=created_at"),
     cloudFetch("/rest/v1/squad_members?select=member_id,member:profiles!squad_members_member_id_fkey(pseudo)&order=added_at"),
     cloudFetch("/rest/v1/reports?select=story_id&status=eq.open&story_id=not.is.null"),
+    cloudFetch("/rest/v1/blocks?select=blocked_id,blocked:profiles!blocks_blocked_id_fkey(pseudo)&order=created_at"),
   ]);
   return {
     decided: Object.fromEntries(swipes.map((r) => [r.story_id, r.choice])),
@@ -231,6 +232,7 @@ export async function fetchActivity() {
     collections: collections.map((c) => ({ id: c.id, name: c.name, looks: (c.collection_items || []).map((i) => i.story_id) })),
     squad: squad.map((m) => ({ id: m.member_id, pseudo: m.member ? m.member.pseudo : "?" })),
     reported: reports.map((r) => r.story_id),
+    blocked: blocks.map((b) => ({ id: b.blocked_id, pseudo: b.blocked ? b.blocked.pseudo : "?" })),
   };
 }
 
@@ -279,6 +281,14 @@ export function addToSquad(memberId) {
 }
 export function removeFromSquad(memberId) {
   return cloudFetch("/rest/v1/squad_members?member_id=eq." + memberId, { method: "DELETE" });
+}
+
+/** Phase 42: block / unblock. The server hides stories both ways and removes each other from the Squad. */
+export function blockUser(id) {
+  return cloudFetch("/rest/v1/blocks", { method: "POST", body: { blocked_id: id }, prefer: "return=minimal" });
+}
+export function unblockUser(id) {
+  return cloudFetch("/rest/v1/blocks?blocked_id=eq." + id, { method: "DELETE" });
 }
 
 /** Phase 41: report a story (with its author) or a profile. The reported person never sees who reported. */

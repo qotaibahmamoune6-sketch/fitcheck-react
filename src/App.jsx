@@ -10,7 +10,7 @@ import { SignIn, SignUp, CheckEmail } from "./Auth";
 import {
   initialMode, startNotice, setOnSessionExpired, enterDemo, leaveDemo, signOut, fetchMe, fetchStories, publishStory,
   saveBio, saveShowName, setPassword, toLook, TO_SERVER_OCCASION, PENDING_PHOTO,
-  addToSquad, removeFromSquad, sendReport, fetchActivity, saveSwipe, saveReaction, fetchReceivedReactions, setSavedLook, addCollection, renameCollectionOnServer, setInCollection,
+  addToSquad, removeFromSquad, sendReport, blockUser, unblockUser, fetchActivity, saveSwipe, saveReaction, fetchReceivedReactions, setSavedLook, addCollection, renameCollectionOnServer, setInCollection,
 } from "./cloud";
 import "./index.css";
 
@@ -61,6 +61,8 @@ export default function App() {
   const [squad, setSquad] = useState([]);             // signed in: [{ id, pseudo }] who see my Squad stories
   const [reporting, setReporting] = useState(null);   // { look?, user, profileId } being reported (phase 41)
   const [reported, setReported] = useState([]);       // stories I reported: no longer shown to me
+  const [blocked, setBlocked] = useState([]);         // [{ id, pseudo }] people I blocked (phase 42); demo: id is the pseudo
+  const [blocking, setBlocking] = useState(null);     // { user, profileId } waiting for confirmation
   const [sheet, setSheet] = useState(null);           // look being added to collections
   const [person, setPerson] = useState(null);         // pseudo whose profile is open (phase 26)
   const [reacted, setReacted] = useState({}); // { lookId: { key, named } }
@@ -103,6 +105,7 @@ export default function App() {
     setCollections(act.collections);
     setSquad(act.squad);
     setReported(act.reported);
+    setBlocked(act.blocked);
   }
   /* Signed in: the screen changes at once; if the server refuses, it is put back and said. */
   function persist(send, undo, failed = "Pas enregistré : vérifie ta connexion et réessaie.") {
@@ -134,7 +137,7 @@ export default function App() {
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   function startDemo() { enterDemo(); setMode("demo"); go("Home"); notify("Démo : données fictives, rien n’est envoyé"); }
-  function forget() { setSaved([]); setLiked([]); setReacted({}); setCollections([]); setSeen([]); setReceived(null); setSquad([]); setReported([]); setReporting(null); }
+  function forget() { setSaved([]); setLiked([]); setReacted({}); setCollections([]); setSeen([]); setReceived(null); setSquad([]); setReported([]); setReporting(null); setBlocked([]); setBlocking(null); }
   function endDemo() { leaveDemo(); setMode("guest"); setDemoLooks(MY_LOOKS); forget(); go("Welcome"); }
   async function logOut() { await signOut(); setMode("guest"); setMe(null); setCloudLooks([]); forget(); go("Welcome"); notify("Tu es déconnecté·e sur cet appareil"); }
 
@@ -188,6 +191,27 @@ export default function App() {
       ? (look ? "Signalement envoyé. Tu ne verras plus ce look." : `Signalement envoyé. @${user} ne saura pas que c’est toi.`)
       : "Démo : rien n’est envoyé, mais c’est ainsi qu’on signale.");
     return "";
+  }
+  /* Phase 42. Blocking hides both people's stories from each other; it is undone from the account panel. */
+  async function block({ user, profileId }) {
+    const id = mode === "cloud" ? profileId : user;
+    if (mode === "cloud") {
+      try { await blockUser(id); } catch (err) {
+        if (err.code === "session_expired") return "";
+        if (err.code !== "23505") return err.code === "too_many" ? "Tu as déjà bloqué 200 comptes." : "Le blocage n’a pas marché. Vérifie ta connexion et réessaie.";
+      }
+      setSquad((old) => old.filter((m) => m.id !== id));
+    }
+    setBlocked((old) => (old.some((b) => b.id === id) ? old : [...old, { id, pseudo: user }]));
+    setBlocking(null); setReporting(null); setViewer(null); setPerson(null);
+    notify(`@${user} est bloqué·e. Vous ne verrez plus vos looks.`);
+    return "";
+  }
+  function unblock(b) {
+    setBlocked((old) => old.filter((x) => x.id !== b.id));
+    notify(`@${b.pseudo} est débloqué·e`);
+    persist(() => unblockUser(b.id), () => setBlocked((old) => [...old, b]), "Le déblocage n’a pas marché. Réessaie.");
+    if (mode === "cloud") setTimeout(loadFeed, 600); // their stories may be visible again
   }
   function serverNameError(err) {
     return err.code === "23505" ? "Tu as déjà une collection avec ce nom."
@@ -288,7 +312,9 @@ export default function App() {
   }
 
   const cloud = mode === "cloud";
-  const others = (cloud ? cloudLooks.filter((l) => !l.mine) : LOOKS).filter((l) => !reported.includes(l.id));
+  const blockedIds = blocked.map((b) => b.id);
+  const others = (cloud ? cloudLooks.filter((l) => !l.mine) : LOOKS)
+    .filter((l) => !reported.includes(l.id) && !blockedIds.includes(cloud ? l.authorId : l.user));
   const mine = cloud ? cloudLooks.filter((l) => l.mine) : demoLooks;
   const profile = cloud
     ? { pseudo: me ? me.pseudo : "…", bio: me ? me.bio : "", email: me && me.email, ageBand: me && me.ageBand, followers: null, following: null }
@@ -301,13 +327,13 @@ export default function App() {
     <div className="shell">
       <main className="screen">
         {!cloud && <p className="mode-badge">Démo · données fictives</p>}
-        {person && <PersonProfile user={person} looks={others.filter((l) => l.user === person)} cloud={cloud} squad={squad} onSquad={toggleSquad} onReport={setReporting} onBack={() => { setPerson(null); window.scrollTo(0, 0); }} onOpen={setViewer} />}
+        {person && <PersonProfile user={person} looks={others.filter((l) => l.user === person)} cloud={cloud} squad={squad} onSquad={toggleSquad} onReport={setReporting} onBlock={setBlocking} onBack={() => { setPerson(null); window.scrollTo(0, 0); }} onOpen={setViewer} />}
         {!person && screen === "Home" && (status || <HomeFeed onReport={setReporting} looks={fresh} hidden={others.length - fresh.length} onReview={() => setSeen([])} cloud={cloud} liked={liked} onLike={like} onPass={pass} saved={kept} onSave={setSheet} onPerson={(u) => { setPerson(u); window.scrollTo(0, 0); }} reacted={reacted} onReact={(look, key) => react(look, key, named)} onOpen={setViewer} go={go} notify={notify} />)}
         {!person && screen === "Discover" && (status || <Discover looks={others} liked={liked} onLike={like} onPass={pass} saved={kept} onSave={setSheet} onOpen={setViewer} notify={notify} />)}
         {!person && screen === "Shoot" && <Publish cloud={cloud} avatar={cloud ? null : ME_PHOTO} pseudo={profile.pseudo} onBack={() => go("Home")} onPublish={publish} />}
         {!person && screen === "Collections" && <MyLooks myLooks={mine} savedLooks={others.filter((l) => saved.includes(l.id))} allLooks={others} collections={collections} onCreate={createCollection} onRename={renameCollection} avatar={cloud ? null : ME_PHOTO} pseudo={profile.pseudo} notify={notify} />}
         {!person && screen === "Profile" && (
-          <Profile profile={profile} myLooks={mine} savedCount={saved.length} onBio={updateBio} cloud={cloud} onLogOut={logOut} onEndDemo={endDemo} onReceived={setReceived} squad={squad} onSquad={toggleSquad} />
+          <Profile profile={profile} myLooks={mine} savedCount={saved.length} onBio={updateBio} cloud={cloud} onLogOut={logOut} onEndDemo={endDemo} onReceived={setReceived} squad={squad} onSquad={toggleSquad} blocked={blocked} onUnblock={unblock} />
         )}
       </main>
 
@@ -321,7 +347,8 @@ export default function App() {
       </nav>
 
       {sheet && <SaveSheet look={sheet} saved={saved.includes(sheet.id)} collections={collections} onSaved={() => toggleSave(sheet)} onToggle={(id) => toggleInCollection(id, sheet)} onCreate={(name) => createCollection(name, sheet.id)} onClose={() => setSheet(null)} />}
-      {reporting && <ReportSheet target={reporting} demo={!cloud} onSend={report} onClose={() => setReporting(null)} />}
+      {reporting && <ReportSheet target={reporting} demo={!cloud} onSend={report} onBlock={block} onClose={() => setReporting(null)} />}
+      {blocking && <BlockSheet target={blocking} onConfirm={block} onClose={() => setBlocking(null)} />}
       {received && <ReceivedSheet look={received} onClose={() => setReceived(null)} />}
       {viewer && <ReactionViewer look={viewer} me={profile.pseudo} onReport={(l) => setReporting({ look: l, user: l.user, profileId: l.authorId })} current={reacted[viewer.id]} onReact={react} named={named} setNamed={changeNamed} onClose={() => setViewer(null)} />}
       <div className="toast" role="status" aria-live="polite" hidden={!notice}>{notice}</div>
@@ -765,7 +792,7 @@ function SaveSheet({ look, saved, collections, onSaved, onToggle, onCreate, onCl
 }
 
 /* Someone else's profile (phase 26): pseudo and the looks you are allowed to see. No counters, no follow button. */
-function PersonProfile({ user, looks, onBack, onOpen, cloud, squad, onSquad, onReport }) {
+function PersonProfile({ user, looks, onBack, onOpen, cloud, squad, onSquad, onReport, onBlock }) {
   const avatar = looks.find((l) => l.avatar)?.avatar;
   const authorId = looks.find((l) => l.authorId)?.authorId;
   const inSquad = cloud && authorId && squad.some((m) => m.id === authorId);
@@ -781,7 +808,12 @@ function PersonProfile({ user, looks, onBack, onOpen, cloud, squad, onSquad, onR
         <p className="profile-bio">Tu vois ses looks publics, et ses looks Squad si cette personne t’a mis·e dans sa Squad.</p>
         {cloud && authorId && <button type="button" className="btn-edit" aria-pressed={inSquad} onClick={() => onSquad({ id: authorId, pseudo: user })}>{inSquad ? "Retirer de ma Squad" : "Ajouter à ma Squad"}</button>}
         {cloud && authorId && <p className="field-note">{inSquad ? `@${user} voit tes stories Squad.` : `Si tu l’ajoutes, @${user} verra tes stories Squad. Cette personne n’est pas prévenue.`}</p>}
-        {(!cloud || authorId) && <button type="button" className="btn-link dark" onClick={() => onReport({ user, profileId: authorId })}>Signaler ce profil</button>}
+        {(!cloud || authorId) && (
+          <div className="person-safety">
+            <button type="button" className="btn-link dark" onClick={() => onReport({ user, profileId: authorId })}>Signaler ce profil</button>
+            <button type="button" className="btn-link dark" onClick={() => onBlock({ user, profileId: authorId })}>Bloquer @{user}</button>
+          </div>
+        )}
       </section>
       <h2 className="field-label">Ses looks visibles en ce moment</h2>
       {looks.length
@@ -792,7 +824,7 @@ function PersonProfile({ user, looks, onBack, onOpen, cloud, squad, onSquad, onR
 }
 
 /* ---------- Profile ---------- */
-function Profile({ profile, myLooks, savedCount, onBio, cloud, onLogOut, onEndDemo, onReceived, squad, onSquad }) {
+function Profile({ profile, myLooks, savedCount, onBio, cloud, onLogOut, onEndDemo, onReceived, squad, onSquad, blocked, onUnblock }) {
   const [tab, setTab] = useState("Looks");
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(profile.bio);
@@ -812,10 +844,11 @@ function Profile({ profile, myLooks, savedCount, onBio, cloud, onLogOut, onEndDe
         <span className="spacer" />
         <button type="button" className="ghost-icon" aria-label="Réglages" aria-expanded={settings} aria-controls="account-panel" onClick={() => setSettings(!settings)}><Settings size={22} aria-hidden="true" /></button>
       </header>
-      {settings && (cloud ? <AccountPanel profile={profile} onLogOut={onLogOut} squad={squad} onSquad={onSquad} /> : (
+      {settings && (cloud ? <AccountPanel profile={profile} onLogOut={onLogOut} squad={squad} onSquad={onSquad} blocked={blocked} onUnblock={onUnblock} /> : (
         <section className="account" id="account-panel" aria-labelledby="account-title">
           <h2 id="account-title">Mode démo</h2>
           <p className="muted">Tout est fictif ici, et rien n’est enregistré.</p>
+          <BlockedList blocked={blocked} onUnblock={onUnblock} />
           <button type="button" className="btn-edit" onClick={onEndDemo}>Quitter la démo</button>
         </section>
       ))}
@@ -862,7 +895,7 @@ function Profile({ profile, myLooks, savedCount, onBio, cloud, onLogOut, onEndDe
 }
 
 /* Signed in: account facts, optional password (D23), sign out. */
-function AccountPanel({ profile, onLogOut, squad, onSquad }) {
+function AccountPanel({ profile, onLogOut, squad, onSquad, blocked, onUnblock }) {
   const [pw, setPw] = useState("");
   const [error, setError] = useState("");
   const [msg, setMsg] = useState("");
@@ -895,6 +928,7 @@ function AccountPanel({ profile, onLogOut, squad, onSquad }) {
       {squad.length
         ? <ul className="list squad-list" aria-labelledby="squad-title">{squad.map((m) => <li key={m.id}><span>@{m.pseudo}</span><button type="button" className="btn-small" aria-label={`Retirer @${m.pseudo} de ta Squad`} onClick={() => onSquad(m)}>Retirer</button></li>)}</ul>
         : <p className="field-note">Ta Squad est vide : tes stories Squad ne sont visibles que par toi.</p>}
+      <BlockedList blocked={blocked} onUnblock={onUnblock} />
       <form className="pw-form" onSubmit={submit} noValidate>
         <label htmlFor="pw-new" className="field-name">Mot de passe <span className="optional">(facultatif)</span></label>
         <div className="pw-row">
@@ -995,12 +1029,13 @@ const REPORT_REASONS = [
   { key: "other", label: "Autre chose" },
 ];
 
-function ReportSheet({ target, demo, onSend, onClose }) {
+function ReportSheet({ target, demo, onSend, onBlock, onClose }) {
   const ref = useRef(null);
   const [reason, setReason] = useState("");
   const [details, setDetails] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [alsoBlock, setAlsoBlock] = useState(false);
   useEffect(() => {
     const d = ref.current;
     d.showModal?.();
@@ -1013,7 +1048,8 @@ function ReportSheet({ target, demo, onSend, onClose }) {
     if (busy) return;
     if (!reason) { setError("Choisis une raison."); ref.current.querySelector("input[type=radio]")?.focus(); return; }
     setBusy(true); setError("");
-    const err = await onSend(target, reason, details.trim());
+    let err = await onSend(target, reason, details.trim());
+    if (!err && alsoBlock) err = await onBlock(target);
     setBusy(false);
     if (err) setError(err);
   }
@@ -1040,8 +1076,62 @@ function ReportSheet({ target, demo, onSend, onClose }) {
         {error && <p className="field-error light" id="report-err" role="alert">{error}</p>}
         <p className="field-note">@{target.user} ne saura pas qui a signalé. {demo ? "Démo : rien n’est envoyé." : "Pendant ce prototype, l’équipe de modération n’est pas encore en place : ton signalement est enregistré, sans délai de traitement garanti."}</p>
         {reason !== "danger" && <p className="field-note">Danger immédiat : 112. Harcèlement en ligne : 3018.</p>}
+        {(demo || target.profileId) && <label className="check light"><input type="checkbox" checked={alsoBlock} onChange={(e) => setAlsoBlock(e.target.checked)} />Bloquer aussi @{target.user}</label>}
         <button type="submit" className="btn-primary" aria-busy={busy || undefined}>{busy ? "Envoi…" : "Envoyer le signalement"}</button>
       </form>
     </dialog>
+  );
+}
+
+/* ---------- Phase 42: block ---------- */
+function BlockSheet({ target, onConfirm, onClose }) {
+  const ref = useRef(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    const d = ref.current;
+    d.showModal?.();
+    const cancel = (e) => { e.preventDefault(); onClose(); };
+    d.addEventListener("cancel", cancel);
+    return () => d.removeEventListener("cancel", cancel);
+  }, [onClose]);
+  async function confirm() {
+    if (busy) return;
+    setBusy(true);
+    const err = await onConfirm(target);
+    setBusy(false);
+    setError(err);
+  }
+  return (
+    <dialog ref={ref} className="sheet" aria-labelledby="block-title" aria-describedby="block-what">
+      <div className="sheet-head">
+        <h2 id="block-title">Bloquer @{target.user} ?</h2>
+        <button type="button" className="soft-btn" aria-label="Fermer" onClick={onClose}><X size={20} aria-hidden="true" /></button>
+      </div>
+      <ul className="block-what" id="block-what">
+        <li>@{target.user} ne verra plus tes looks et ne pourra plus y réagir.</li>
+        <li>Tu ne verras plus les siens.</li>
+        <li>Vous sortez de la Squad l’un de l’autre, et vos réactions entre vous sont retirées.</li>
+        <li>Cette personne n’est pas prévenue, mais elle peut remarquer que tes looks ont disparu.</li>
+        <li>Tu peux débloquer dans Profil → Réglages.</li>
+      </ul>
+      <p className="field-note">Si tu te sens en danger ou harcelé·e, signale aussi le profil et parles-en à un adulte de confiance. Danger immédiat : 112. Harcèlement en ligne : 3018.</p>
+      {error && <p className="field-error light" role="alert">{error}</p>}
+      <div className="block-actions">
+        <button type="button" className="btn-primary" aria-busy={busy || undefined} onClick={confirm}>{busy ? "Blocage…" : "Bloquer"}</button>
+        <button type="button" className="btn-link dark" onClick={onClose}>Annuler</button>
+      </div>
+    </dialog>
+  );
+}
+
+function BlockedList({ blocked, onUnblock }) {
+  return (
+    <>
+      <h3 className="field-name" id="blocked-title">Comptes bloqués</h3>
+      {blocked.length
+        ? <ul className="list squad-list" aria-labelledby="blocked-title">{blocked.map((b) => <li key={b.id}><span>@{b.pseudo}</span><button type="button" className="btn-small" aria-label={`Débloquer @${b.pseudo}`} onClick={() => onUnblock(b)}>Débloquer</button></li>)}</ul>
+        : <p className="field-note">Tu n’as bloqué personne.</p>}
+    </>
   );
 }
